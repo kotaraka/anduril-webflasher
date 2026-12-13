@@ -422,6 +422,10 @@ model number SHALL come from the version string; without one, no match by defaul
 - **WHEN** the defaults of several layouts occur once each and they have the same start, size and fields
 - **THEN** the layout from the release whose date is nearest to the light's build date is used
 
+#### Scenario: Several layouts agree, build without a date
+- **WHEN** the light reports build `0.7b19a51` and the defaults of several layouts with the same start, size and fields occur once each
+- **THEN** the layout from the newest of those releases is used
+
 #### Scenario: Several layouts disagree
 - **WHEN** the defaults of several layouts occur once each and they differ in start, size or fields
 - **THEN** the build counts as unknown

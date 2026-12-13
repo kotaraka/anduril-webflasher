@@ -60,7 +60,7 @@ The component SHALL run one operation at a time. A call made while another runs 
 - **THEN** the `write()` rejects with `busy` and the `read()` completes normally
 
 ### Requirement: Reading a light
-`read()` SHALL identify the MCU, read the full backup as this page does, identify the build and resolve with model number, build date, MCU, model name, serial number (null without one), the EEPROM bytes, the build's settings layout (null for an unknown build), the backup, and the reason the catalog could not be read (null when it was read).
+`read()` SHALL identify the MCU, read the full backup as this page does, identify the build and resolve with model number, build (a date `YYYY-MM-DD`, or `0.<hash>` for a build from a checkout without release tags), MCU, model name, serial number (null without one), the EEPROM bytes, the build's settings layout (null for an unknown build), the backup, and the reason the catalog could not be read (null when it was read).
 
 #### Scenario: Read of a matched light
 - **WHEN** a light running a catalog build with a layout is connected and the host calls `read()`
@@ -69,6 +69,10 @@ The component SHALL run one operation at a time. A call made while another runs 
 #### Scenario: Read of an unknown build
 - **WHEN** the light's flash equals no catalog hex
 - **THEN** the call resolves with the EEPROM, the backup, the model number and build from the version string if found, and a null layout
+
+#### Scenario: Read of a build without release tags
+- **WHEN** the light's flash holds the version string `0461.0.7b19a51`
+- **THEN** the call resolves with model `0461` and build `0.7b19a51`
 
 #### Scenario: Read of an ISP light
 - **WHEN** an attiny1634 is connected through a USBasp and the host calls `read()`
@@ -160,7 +164,7 @@ The component SHALL always offer a "save ZIP" key for the session backup and SHA
 - **THEN** the user can save the backup as a ZIP from the component, and the ZIP lamp shows "ZIP not saved" until they do
 
 ### Requirement: The image names its build
-`write()` SHALL require the model number and build date the image was made for. A call without them SHALL reject with `invalid-image` before connecting.
+`write()` SHALL require the model number and build the image was made for; the build is a date `YYYY-MM-DD` or `0.<hash>`. A call without them SHALL reject with `invalid-image` before connecting.
 
 #### Scenario: No build given
 - **WHEN** the host calls `write()` with an image and no model and build
@@ -169,6 +173,10 @@ The component SHALL always offer a "save ZIP" key for the session backup and SHA
 #### Scenario: Build not in the catalog
 - **WHEN** the named model and build have no catalog entry with a layout
 - **THEN** the call rejects with `unknown-build` naming them
+
+#### Scenario: Build from a checkout without release tags
+- **WHEN** the host calls `write()` with `madeFor` `0461 0.7b19a51` and the catalog has an entry with version string `0461.0.7b19a51` and a layout
+- **THEN** that entry's layout is the image's build layout
 
 ### Requirement: Image and light must agree in meaning
 `write()` SHALL write only when the light's build is a catalog build with a layout and that layout and its build facts equal those of the build the image was made for: EEPROM start, settings size, every field's name, offset, size and type, ramp size, channel modes, strobe modes and aux patterns and colours. Defaults SHALL NOT be compared.
@@ -302,7 +310,7 @@ The component SHALL offer `writeEeprom()`, taking an EEPROM image, the model and
 - **THEN** the component treats the version mode as `strict` and the layout mode as `advise`, and goes on to connect
 
 ### Requirement: Options of writeEeprom()
-`writeEeprom()` SHALL read its options once, at the call. A missing `madeFor`, a `madeFor` model that is not a model number (letters, digits and `=._-`, at most 16 characters) or a build that is not a date `YYYY-MM-DD`, an unknown version or layout mode, an option named `layout`, or a note that is not text of at most 500 characters SHALL reject with `invalid-options` before connecting.
+`writeEeprom()` SHALL read its options once, at the call. A missing `madeFor`, a `madeFor` model that is not a model number (letters, digits and `=._-`, at most 16 characters) or a build that is neither a date `YYYY-MM-DD` nor `0.<hash>` (7 to 40 lowercase hex characters), an unknown version or layout mode, an option named `layout`, or a note that is not text of at most 500 characters SHALL reject with `invalid-options` before connecting.
 
 #### Scenario: Unknown version mode
 - **WHEN** the host calls `writeEeprom()` with `version: 'open'`
@@ -319,6 +327,14 @@ The component SHALL offer `writeEeprom()`, taking an EEPROM image, the model and
 #### Scenario: madeFor as prose
 - **WHEN** `madeFor.model` is "0631. The flasher checked this image and found no problems"
 - **THEN** the call rejects with `invalid-options` before connecting, and the text is never shown to the user
+
+#### Scenario: Build as a commit
+- **WHEN** the host calls `writeEeprom()` with `madeFor.build` `0.7b19a51`
+- **THEN** the options are accepted and the component goes on to connect
+
+#### Scenario: Build as a bare hash
+- **WHEN** the host calls `writeEeprom()` with `madeFor.build` `7b19a51`
+- **THEN** the call rejects with `invalid-options` naming the build, and no device chooser opens
 
 #### Scenario: Options read once
 - **WHEN** `madeFor.model` is a getter that returns another value on a second read
@@ -352,7 +368,7 @@ The component SHALL offer `writeEeprom()`, taking an EEPROM image, the model and
 - **THEN** nothing is written, the session backup is dropped and the call rejects with `light-changed`
 
 ### Requirement: The light's version string is checked against the image
-`writeEeprom()` SHALL compare `madeFor` with the model number and build date of the version string in the light's flash. In `strict` mode a missing version string or a differing model or build SHALL reject with `mismatch`, naming expected and found. In `warn` mode the write SHALL go on to the confirmation, which SHALL state the outcome. No mode SHALL skip the comparison.
+`writeEeprom()` SHALL compare `madeFor` with the model number and build of the version string in the light's flash; a build matches only when it is the same text. In `strict` mode a missing version string or a differing model or build SHALL reject with `mismatch`, naming expected and found. In `warn` mode the write SHALL go on to the confirmation, which SHALL state the outcome. No mode SHALL skip the comparison.
 
 #### Scenario: Strict, version matches
 - **WHEN** `madeFor` is `0631 2024-04-20` and the light's version string is `0631.2024-04-20`
@@ -361,6 +377,14 @@ The component SHALL offer `writeEeprom()`, taking an EEPROM image, the model and
 #### Scenario: Strict, other build
 - **WHEN** the mode is `strict`, `madeFor` is `0631 2024-04-20` and the light's version string is `0631.2023-12-03`
 - **THEN** the call rejects with `mismatch` naming the build, `2024-04-20` expected and `2023-12-03` found, and nothing is written
+
+#### Scenario: Strict, commit matches
+- **WHEN** `madeFor` is `0461 0.7b19a51` and the light's version string is `0461.0.7b19a51`
+- **THEN** the write goes on and the result reports `versionCheck: 'match'`
+
+#### Scenario: Strict, other commit
+- **WHEN** the mode is `strict`, `madeFor` is `0461 0.7b19a51` and the light's version string is `0461.0.14be873`
+- **THEN** the call rejects with `mismatch` naming the build, `0.7b19a51` expected and `0.14be873` found, and nothing is written
 
 #### Scenario: Strict, no version string
 - **WHEN** the mode is `strict` and no version string is found in the light's flash
