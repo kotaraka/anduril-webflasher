@@ -55,8 +55,12 @@ Results of tests on real lights (tasks 1.1–1.3, 6.2, 7.x, 8.x, 9.2 of
 - Tool:               anduril-webflasher dev server, claude/main with the unlock patch (b952f07)
 - Connect:            ok
 - Signature:          1E 94 21 -> attiny1616, flash 16 KiB
-- Version string:     0461.2026-10-26 (installed build from loneoceans' site) -> 0461
+- Version string:     0461.2026-10-26 -> 0461
                       fireflies-lume-x1-attiny1616, "up to date" with r2026-10-26; reflashed with the release hex
+                      Correction (2026-12-13): this entry first said the installed build came from loneoceans'
+                      site. It did not: all 15 hex files on loneoceans.com/labs/lume (checked 2026-12-13) carry
+                      the commit form `MODEL.0.<hash>` (e.g. 0461.0.7b19a51), never a date. Where the dated
+                      build on the light came from is not recorded (change add-commit-version-string).
 - Backup:             read by the page (required before flashing), files not saved
 - Flash + verify:     ok
 - Fuses after flash:  result of the page's fuse check not recorded (see the DA1K entry for a full comparison)
