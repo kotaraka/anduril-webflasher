@@ -9,6 +9,7 @@ import { FakeProgrammer, type FakeOptions } from '../src/workflow/fake-programme
 import { parseIntelHex } from '../src/lib/ihex';
 import type { EepromLayout, ManifestEntry, ReleaseIndex, ReleaseManifest } from '../src/lib/manifest';
 import type { CatalogSource } from '../src/lib/build-match';
+import type { DisplayData } from '../src/ui/panel';
 import { defaultsOf } from '../src/lib/settings';
 import { levelX } from '../src/ui/ramp-axis';
 import { unmatchedFlash, vendorFlash } from './helpers';
@@ -1252,6 +1253,35 @@ describe('wizard frame: settings of this light (add-eeprom-editor 5.1-5.3)', () 
     asked.length = 0;
     t.wf.editSetting(ceil, 0, '121');
     expect(asked).not.toContain('#settings-details .confirm');
+  });
+
+  /** What the panel shows (add-fork-layouts 4.6); the flash-target dropdown keeps the release's entry. */
+  const panelData = (t: { view: unknown; wf: { state: unknown } }) =>
+    (t.view as unknown as { displayData(s: unknown): DisplayData | null }).displayData(t.wf.state);
+
+  it('names a fork match by fork and commit in the wizard frame (add-fork-layouts 4.2)', async () => {
+    const fork = { ...catalog, layoutIndex: async () => json<ReleaseIndex>('layout-releases.json') };
+    const hex = readFileSync(join(import.meta.dirname, 'fixtures', 'loneoceans', 'anduril.fireflies-lume-x1-40w-2026-02-18.hex'), 'utf8');
+    const flash = new Uint8Array(16384).fill(0xff);
+    flash.set(parseIntelHex(hex).data);
+    const t = await light({ mcu: 'attiny1616', flash, eeprom: new Uint8Array(256).fill(0xff) }, { catalog: fork });
+    const out = t.out();
+    expect(out).toMatch(/<span class="tag">experimental<\/span> This light's firmware was matched by default values, not by an identical build: <strong>0461 fireflies-lume-x1-40w<\/strong> from loneoceans\/anduril, commit 7b19a51/);
+    expect(out).not.toContain('release loneoceans');
+    // 4.6: the panel names the fork entry, not the selected release's entry of model 0461
+    expect(manifest.entries.some((e) => e.modelNumber === '0461' && e.name === 'fireflies-lume-x1-attiny1616')).toBe(true);
+    expect(panelData(t)).toMatchObject({ modelNumber: '0461', modelName: 'fireflies-lume-x1-40w', vendor: 'fireflies' });
+  });
+
+  it('the panel names a fork-only model number from its fork layout (add-fork-layouts 4.6)', async () => {
+    const fork = { ...catalog, layoutIndex: async () => json<ReleaseIndex>('layout-releases.json') };
+    const hex = readFileSync(join(import.meta.dirname, 'fixtures', 'loneoceans', 'anduril.fireflies-e12c-2024-01-20.hex'), 'utf8');
+    const flash = new Uint8Array(8192).fill(0xff);
+    flash.set(parseIntelHex(hex).data);
+    const t = await light({ mcu: 'attiny85', flash, eeprom: new Uint8Array(512).fill(0xff) }, { catalog: fork });
+    expect(manifest.entries.some((e) => e.modelNumber === '0445')).toBe(false);
+    expect(panelData(t)).toMatchObject({ modelNumber: '0445', modelName: 'fireflies-e12c', vendor: 'fireflies' });
+    expect(t.out()).toContain('from loneoceans/anduril, commit fb58c40');
   });
 
   describe('matched by default values (add-defaults-match 5.2)', () => {

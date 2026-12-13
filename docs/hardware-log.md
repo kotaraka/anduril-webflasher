@@ -167,3 +167,23 @@ Results of tests on real lights (tasks 1.1–1.3, 6.2, 7.x, 8.x, 9.2 of
 - Result:             pass (maintainer). With the adapter lifted the page stayed on the failed-write result with the
                       "no light answered" line; the second press reconnected, backed up and wrote without a review step:
                       "Settings written and verified (1 change). The light starts with them after it is disconnected."
+
+### 2026-12-13 – a loneoceans build matched with its fork layout (add-fork-layouts task 5.1): Stellar X4 (attiny1616, UPDI)
+- Tool:               dev server (claude/main, add-fork-layouts uncommitted, loneoceans sets ingested), main page.
+- Before:             backup of 0461 2026-12-11 fireflies-lume-x1-attiny1616, 1E 94 21, serial 304F 314D 3243 E143 0B22.
+- Restore:            loneoceans' `anduril.fireflies-lume-x1-40w-2026-02-18.hex` (tests/fixtures/loneoceans), renamed to
+                      `lume-x1_attiny1616_20261213-120000_flash.hex`. Restore ok.
+- Read again:         model 0461, build readout `0 - 7 b 1 9 a 5 1`; build row "commit 7b19a51, age unknown ·
+                      r2026-12-11 available". The panel's model row named upstream's `fireflies lume-x1-attiny1616`
+                      (identification against the selected release by model number), not the fork entry.
+- Settings:           maintainer: pass. Matched by default values with `fireflies-lume-x1-40w` from "loneoceans/anduril,
+                      commit 7b19a51", experimental notice, the build's defaults on the erased EEPROM.
+- Write:              one ramp ceiling set to 50; the light then stopped ramping at 50.
+- After:              r2026-12-11 flashed back and the settings restored from the backup (maintainer: "restore successful").
+- Follow-up:          the panel's model row now names the fork entry when the settings match is from a fork
+                      (add-fork-layouts 4.6; checked with the dev fake, not yet on the light).
+
+### 2026-12-13 – avr32dd20 fork path (add-fork-layouts task 5.2)
+- Not tested on hardware: no avr32dd20 light with a Lume X1 driver at hand (maintainer). The avr32dd20 fork
+  path (`0462.0.7b19a51` matched with `fireflies-lume-x1-avr32dd20` of the loneoceans set `7b19a51`) is checked
+  by tests only (`tests/build-match.test.ts`, add-fork-layouts 4.1).

@@ -2,7 +2,8 @@
 
 Status: explored 2026-12-12 (`/gsd-explore`), spike done the same day (see below). Implemented
 and archived as [add-defaults-match](../../openspec/changes/archive/2026-12-12-add-defaults-match/)
-(2026-12-12). Builds on [eeprom-editor](eeprom-editor.md).
+(2026-12-12). Builds on [eeprom-editor](eeprom-editor.md). Fork sources (below) added by
+[add-fork-layouts](../../openspec/changes/add-fork-layouts/) (2026-12-13).
 
 ## Question
 How do we ingest for the settings editor beyond the current releases? Ingest all 43 upstream
@@ -99,3 +100,44 @@ Reported by the maintainer:
 
 Not checked on hardware: a light matched by defaults with settings saved by the light itself
 (marker present, range check), and factory firmware.
+
+## Fork sources (add-fork-layouts, 2026-12-13)
+
+The per-issue mechanism for firmware from a fork of Anduril whose source is public. A light that
+runs such a build reports a commit-form version string (`0461.0.7b19a51`): its builder had no
+release tags. If the fork's commits are public, building them gives the layout and defaults of
+exactly that firmware, and the defaults match recognises the light.
+
+A fork source is a checked-in definition, `scripts/forks/<id>.json`:
+
+- `id` (`loneoceans`: directory prefix and clone key), `name` (`loneoceans/anduril`, what the page
+  shows), `repository` (git URL), `page` (where the hex files are published), `downloaded`;
+- `hex`: the published hex files, each `{ url, sha256 }`, pinned when downloaded. Optionally
+  `buildCommit` with a `reason`: the commit to build when the hex was built from an uncommitted
+  tree (`git describe --always` marks no dirty tree, so the version string names the parent).
+
+Ingest takes model number and commit from each hex's version string, the target name and MCU from
+the fork's `MODELS` at that commit, builds the fork (or the pinned commit) in the layout container
+from a tag-free clone, and keeps a layout when the build's defaults occur exactly once in the hex.
+One layout-only set per commit (`public/releases/<id>-<commit>/`) is listed in
+`layout-releases.json`, without release date, never offered for flashing. The page names a match
+"loneoceans/anduril, commit 7b19a51".
+
+**Adding a fork, or new builds of one** (when an issue gives a reason):
+
+1. Download the hex files; for each, read its version string (commit form required) and note the
+   SHA-256 (`sha256sum`).
+2. Add or extend `scripts/forks/<id>.json`.
+3. Run `npm run ingest -- --fork <id>`. The report lists each hex with its evidence, or why it
+   got no layout. A hex reported "build differs, defaults not found" may have been built from an
+   uncommitted tree: compare the defaults with the build (`extract.py` output) and look at the
+   fork's next commit; if a build there matches, pin it as `buildCommit` with the reason.
+4. Review the report's "fields without meaning" section, and commit the definition with
+   `public/layout-releases.json` and `public/releases/<id>-*/`.
+
+Running it again with an unchanged definition does nothing; `--force` rebuilds. Removing a hex
+whose commit then has no hex left drops that set.
+
+loneoceans (15 hex files from loneoceans.com/labs/lume, 2026-12-13): 15 of 15 matched by
+defaults. Six were built from uncommitted trees and are pinned: the five `7b19a51` builds to
+`e1917f5`, the e12c `fb58c40` build to `721ca98` (see the change's design, spike results).

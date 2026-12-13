@@ -464,6 +464,14 @@ export class WizardView {
         d.vendor = id.entry.vendor;
       }
     }
+    // A fork layout names the firmware better than the release entry of the same model number
+    // (add-fork-layouts D5); it also names a fork-only model number.
+    const st = s.settings;
+    if ((st?.kind === 'editable' || st?.kind === 'blocked') && st.fork && (d.modelNumber === undefined || d.modelNumber === st.entry.modelNumber)) {
+      d.modelNumber = st.entry.modelNumber;
+      d.modelName = st.entry.name;
+      d.vendor = st.entry.vendor;
+    }
     return d;
   }
 

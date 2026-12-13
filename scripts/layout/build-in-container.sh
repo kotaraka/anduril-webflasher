@@ -7,6 +7,12 @@
 # hex names like r2026-09-12-1-g66a469d), FALLBACK_TAG is checked out instead and the version
 # string is set to FALLBACK_VERSION. The byte-for-byte comparison at ingest still decides.
 #
+# REPO (env) is the repository to build, default upstream. A fork also needs REPO_ID (env, used
+# for its clone /cache/src-<REPO_ID>); its clone never holds tags, so the version string has the
+# commit form MODEL.0.<hash> as on a fork build from a checkout without release tags
+# (add-fork-layouts D3). With INFO_ONLY=1 only /out/MODELS, /out/LICENSE and /out/commit (the
+# full hash) of <commit> are written; nothing is built.
+#
 # Mounts: /cache (persistent: anduril clone, DFPs per dfp-install.sh hash), /out (results).
 # For every target `hw/<vendor>/<model>/**/anduril.h` (or only the given names) writes
 #   /out/<name>.hex, /out/<name>.elf, /out/<name>.layout.json (extract.py output) on success
@@ -16,27 +22,47 @@
 set -euo pipefail
 COMMIT="$1"; shift
 WANT=("$@")
-REPO=https://github.com/ToyKeeper/anduril.git
-SRC=/cache/anduril
+UPSTREAM=https://github.com/ToyKeeper/anduril.git
+REPO=${REPO:-$UPSTREAM}
+if [ "$REPO" = "$UPSTREAM" ]; then
+  SRC=/cache/anduril
+else
+  if ! [[ "${REPO_ID:-}" =~ ^[a-z0-9][a-z0-9-]*$ ]]; then echo "REPO_ID missing or unsafe for $REPO" >&2; exit 4; fi
+  SRC="/cache/src-$REPO_ID"
+fi
 
 git config --global --add safe.directory '*'
-if [ ! -d "$SRC/.git" ]; then
-  git clone --quiet "$REPO" "$SRC"
+if [ "$REPO" = "$UPSTREAM" ]; then
+  [ -d "$SRC/.git" ] || git clone --quiet "$REPO" "$SRC"
+  cd "$SRC"
+  git fetch --quiet --tags origin
+else
+  [ -d "$SRC/.git" ] || git clone --quiet --no-tags "$REPO" "$SRC"
+  cd "$SRC"
+  git fetch --quiet --no-tags origin
+  # no tag of any kind: git describe must fall back to the commit form (D3)
+  git tag -l | xargs -r git tag -d > /dev/null
 fi
-cd "$SRC"
-git fetch --quiet --tags origin
 VERSION_OVERRIDE=""
 if git cat-file -e "$COMMIT^{commit}" 2>/dev/null; then
   git checkout --quiet --force "$COMMIT"
-elif [ -n "${FALLBACK_TAG:-}" ] && [ -n "${FALLBACK_VERSION:-}" ]; then
+elif [ "$REPO" = "$UPSTREAM" ] && [ -n "${FALLBACK_TAG:-}" ] && [ -n "${FALLBACK_VERSION:-}" ]; then
   echo "commit $COMMIT not found upstream; building $FALLBACK_TAG as version $FALLBACK_VERSION"
   git checkout --quiet --force "$FALLBACK_TAG"
   VERSION_OVERRIDE="$FALLBACK_VERSION"
 else
-  echo "commit $COMMIT not found upstream" >&2
+  echo "commit $COMMIT not found in $REPO" >&2
   exit 3
 fi
 git clean -qfdx -e arch/dfp
+
+if [ "${INFO_ONLY:-}" = 1 ]; then
+  mkdir -p /out
+  cp MODELS /out/MODELS
+  [ -f LICENSE ] && cp LICENSE /out/LICENSE
+  git rev-parse HEAD > /out/commit
+  exit 0
+fi
 
 # DFPs: cached per version of the install script (versions are pinned in it).
 DFPKEY=$(sha256sum bin/dfp-install.sh | cut -c1-16)

@@ -11,7 +11,7 @@
  * hold no matter what the UI does.
  */
 import type { Mcu } from '../lib/mcu';
-import type { EepromLayout, LayoutEvidence, LayoutOnlyEntry, ManifestEntry, ReleaseManifest } from '../lib/manifest';
+import type { AnyReleaseManifest, EepromLayout, ForkOrigin, LayoutEvidence, LayoutOnlyEntry, ManifestEntry, ReleaseManifest } from '../lib/manifest';
 import { matchBuild, type CatalogSource } from '../lib/build-match';
 import { decode, diff, planWrite, type Change, type Values } from '../lib/settings';
 import { writeCheck, writeCheckText } from '../lib/write-check';
@@ -23,7 +23,7 @@ import {
 import { withFavourite, withoutFavourite, type FavouritesHub } from '../lib/favourites';
 import { unknownBuildIssueUrl } from '../lib/issue-link';
 import { matchFingerprints, type FingerprintMatch } from '../lib/fingerprints';
-import { isBrowserFlashable } from '../lib/manifest';
+import { isBrowserFlashable, sourceLabel } from '../lib/manifest';
 import { extractVersion } from '../lib/version';
 import { sha256Hex } from '../lib/hash';
 import { formatSeen, isZip, mcuFromBackupFileName, readBackupZip, type Backup, type BackupSection } from '../lib/backup';
@@ -147,13 +147,21 @@ export interface ApplyReport {
 }
 
 /** The settings editor of the session (add-eeprom-editor D7). */
+/** `{ fork }` of a fork manifest, else nothing (add-fork-layouts D5). */
+const forkOf = (m: AnyReleaseManifest): { fork?: ForkOrigin } => ('fork' in m && m.fork ? { fork: m.fork } : {});
+
 export type SettingsState =
   | { kind: 'checking' }
   | {
     kind: 'editable';
     /** A layout-only entry (no hex) when matched by defaults from a layout-only release (add-defaults-match). */
     entry: ManifestEntry | LayoutOnlyEntry;
+    /** Tag of the matched manifest: a key (favourites, unwritten edits), not for display. */
     release: string;
+    /** The match's source for display, as `sourceLabel` names it (add-fork-layouts D5). */
+    source: string;
+    /** Set when the layout comes from a fork (add-fork-layouts D5): the panel then names the fork entry. */
+    fork?: ForkOrigin;
     /** How the build was matched (add-defaults-match D4): `defaults` carries the experimental notice. */
     evidence: LayoutEvidence;
     layout: EepromLayout;
@@ -174,7 +182,7 @@ export type SettingsState =
    * settings are shown by name (when saved), read-only, with the reason and the issue link.
    */
   | {
-    kind: 'blocked'; entry: ManifestEntry | LayoutOnlyEntry; release: string; layout: EepromLayout; eeprom: Uint8Array;
+    kind: 'blocked'; entry: ManifestEntry | LayoutOnlyEntry; release: string; source: string; fork?: ForkOrigin; layout: EepromLayout; eeprom: Uint8Array;
     saved: boolean; current: Values; why: string; issueUrl: string;
   }
   /** `fingerprint`: upstream release hex files the flash equals (add-defaults-match D8), empty for none. */
@@ -656,13 +664,13 @@ export class Workflow {
       if (m.kind === 'matched' && fits && !fits.writable) {
         const { saved, values } = decode(m.layout, eeprom);
         settings = {
-          kind: 'blocked', entry: m.entry, release: m.manifest.tag, layout: m.layout, eeprom, saved, current: values,
+          kind: 'blocked', entry: m.entry, release: m.manifest.tag, source: sourceLabel(m.manifest), ...forkOf(m.manifest), layout: m.layout, eeprom, saved, current: values,
           why: writeCheckText(fits), issueUrl: issueUrl(await fingerprint()),
         };
       } else if (m.kind === 'matched') {
         const { saved, values } = decode(m.layout, eeprom);
         settings = {
-          kind: 'editable', entry: m.entry, release: m.manifest.tag, evidence: m.evidence, layout: m.layout, eeprom, saved, current: values,
+          kind: 'editable', entry: m.entry, release: m.manifest.tag, source: sourceLabel(m.manifest), ...forkOf(m.manifest), evidence: m.evidence, layout: m.layout, eeprom, saved, current: values,
           inputs: values.map((v) => v.map(String)), confirming: null,
         };
       } else if (afterFlash) {

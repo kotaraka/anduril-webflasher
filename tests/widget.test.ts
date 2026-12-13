@@ -719,6 +719,11 @@ describe('read() of a build without release tags (add-commit-version-string 4.4)
     lights.push(new Fake({ mcu: 'attiny1616', flash, eeprom: eepromOf('attiny1616', null) }));
     const el = element();
     const r = await withGesture(() => el.read());
-    expect(r).toMatchObject({ model: '0461', build: '0.7b19a51', mcu: 'attiny1616', layout: null });
+    expect(r).toMatchObject({ model: '0461', build: '0.7b19a51', mcu: 'attiny1616' });
+    // add-fork-layouts: matched by defaults with the fork's layout and name
+    expect(r).toMatchObject({ name: 'fireflies-lume-x1-40w', evidence: 'defaults', layout: { build: { commit: 'e1917f5' } } });
+    // add-fork-layouts 4.2: the read hint names the fork and commit, not a release
+    expect(text(el)).toContain('Its firmware was matched by default values, not by an identical build: 0461 fireflies-lume-x1-40w from loneoceans/anduril, commit 7b19a51.');
+    expect(text(el)).not.toContain('release loneoceans');
   });
 });

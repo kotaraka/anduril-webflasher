@@ -8,6 +8,7 @@ import { html, type Raw } from '../ui/dom';
 import { ISP_NO_DEVICE_CAUSES, NO_DEVICE_CAUSES } from '../ui/advice';
 import { extractVersion } from '../lib/version';
 import { NO_LAYOUT_WARNING, type ByteConfirmation, type Identified, type SessionState, type VersionCheck } from '../core/session';
+import { sourceLabel } from '../lib/manifest';
 import { writeCheck, writeCheckText } from '../lib/write-check';
 
 export interface ViewInput {
@@ -183,8 +184,8 @@ function attribution(v: VersionCheck, note: string | null, host: string): Raw {
     ${note !== null ? html`<p class="hint">Note from ${host}:</p><blockquote class="note">${note}</blockquote>` : ''}`;
 }
 
-function catalogBuild(i: { model: string; name: string; release: string }): string {
-  return `${i.model} ${i.name}${i.release ? `, release ${i.release}` : ''}`;
+function catalogBuild(i: { model: string; name: string; source: string }): string {
+  return `${i.model} ${i.name}${i.source ? `, ${i.source}` : ''}`;
 }
 
 /** How the light was identified (D4 line 4, neutral hint). */
@@ -211,7 +212,7 @@ function layoutLine(b: ByteConfirmation, host: string): Raw {
   }
   const known = i.kind === 'known';
   const lead = known
-    ? `The flasher found problems with these settings for ${i.model} ${i.name}${i.release ? ` (release ${i.release})` : ''}:`
+    ? `The flasher found problems with these settings for ${i.model} ${i.name}${i.source ? ` (${i.source})` : ''}:`
     : 'The flasher could not check these settings:';
   return html`<div class="warn"><p>${lead}</p><ul class="warnings">${b.warnings.map((w) => html`<li>${w}</li>`)}</ul>
     <p>${known ? `Write only if ${host} told you to expect this.` : `Write only if you trust ${host}.`}</p></div>
@@ -240,7 +241,7 @@ function readHint(s: SessionState): Raw {
   const m = s.match;
   if (m?.kind !== 'matched') return html`<p class="hint">The light is read. The flasher does not know where this firmware keeps its settings.</p>`;
   if (m.evidence === 'identical') return html`<p class="hint">The light is read.</p>`;
-  const which = html`matched by default values, not by an identical build: ${m.entry.modelNumber} ${m.entry.name} from release ${m.manifest.tag}`;
+  const which = html`matched by default values, not by an identical build: ${m.entry.modelNumber} ${m.entry.name} from ${sourceLabel(m.manifest)}`;
   const fits = writeCheck(m.layout, s.eeprom ?? s.backup!.sections.eeprom.data, m.evidence);
   if (!fits.writable) return html`<p class="hint">The light is read. Its firmware was ${which}. Its settings cannot be written: ${writeCheckText(fits)}</p>`;
   return html`<p class="hint">The light is read.</p><p class="hint"><span class="tag">experimental</span> Its firmware was ${which}. Keep the backup.</p>`;

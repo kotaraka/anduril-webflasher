@@ -188,14 +188,14 @@ function readIndexFile(outDir: string, file: string): ReleaseIndex {
 export const readIndex = (outDir: string) => readIndexFile(outDir, INDEX_FILE);
 export const readLayoutIndex = (outDir: string) => readIndexFile(outDir, LAYOUT_INDEX_FILE);
 
-function writeAtomic(path: string, content: string): void {
+export function writeAtomic(path: string, content: string): void {
   const tmp = `${path}.tmp-${process.pid}`;
   writeFileSync(tmp, content);
   renameSync(tmp, path);
 }
 
 /** Add or replace `tag` in an index; `manifest` null removes it. */
-function updateIndex(outDir: string, file: string, tag: string, manifest: { releaseDate: string | null; hexCount: number } | null): void {
+export function updateIndex(outDir: string, file: string, tag: string, manifest: { releaseDate: string | null; hexCount: number } | null): void {
   const index = readIndexFile(outDir, file);
   const others = index.releases.filter((r) => r.tag !== tag);
   if (!manifest && others.length === index.releases.length) return;
@@ -232,7 +232,7 @@ async function stage(zip: Uint8Array, opts: IngestOptions): Promise<{ manifest: 
 }
 
 /** Replace `releaseDir` by `staging`. */
-function publish(staging: string, releaseDir: string): void {
+export function publish(staging: string, releaseDir: string): void {
   const old = `${releaseDir}.old-${process.pid}`;
   if (existsSync(releaseDir)) renameSync(releaseDir, old);
   renameSync(staging, releaseDir);

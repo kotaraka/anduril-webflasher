@@ -1,0 +1,82 @@
+{
+  "schema": 1,
+  "tag": "loneoceans-7b19a51",
+  "releaseDate": null,
+  "zip": "scripts/forks/loneoceans.json",
+  "zipSha256": "fa426a71ead31d05cbe54a1dc40692972360adf218d5ef20126bf62ab48441ce",
+  "source": {
+    "release": "https://loneoceans.com/labs/lume/",
+    "tree": "https://github.com/loneoceans/anduril/tree/7b19a519f5809b765ff1b124795f86ae45b0821e",
+    "license": "LICENSE"
+  },
+  "layoutOnly": true,
+  "fork": {
+    "id": "loneoceans",
+    "name": "loneoceans/anduril",
+    "commit": "7b19a51"
+  },
+  "entries": [
+    {
+      "name": "fireflies-lume-x1-40w",
+      "vendor": "fireflies",
+      "modelNumber": "0461",
+      "mcu": "attiny1616",
+      "flashable": "updi",
+      "embeddedVersion": "0461.0.7b19a51",
+      "embeddedModelNumber": "0461",
+      "verified": true,
+      "note": "(X1S, X1L, etc)",
+      "layout": "layouts/fireflies-lume-x1-40w.json"
+    },
+    {
+      "name": "fireflies-lume-x1-avr32dd20",
+      "vendor": "fireflies",
+      "modelNumber": "0462",
+      "mcu": "avr32dd20",
+      "flashable": "updi",
+      "embeddedVersion": "0462.0.7b19a51",
+      "embeddedModelNumber": "0462",
+      "verified": true,
+      "note": "(X4Q, X1Q, etc)",
+      "layout": "layouts/fireflies-lume-x1-avr32dd20.json"
+    },
+    {
+      "name": "fireflies-lume-x1-avr32dd20-32w",
+      "vendor": "fireflies",
+      "modelNumber": "0463",
+      "mcu": "avr32dd20",
+      "flashable": "updi",
+      "embeddedVersion": "0463.0.7b19a51",
+      "embeddedModelNumber": "0463",
+      "verified": true,
+      "note": "(L50, etc)",
+      "layout": "layouts/fireflies-lume-x1-avr32dd20-32w.json"
+    },
+    {
+      "name": "hank-lume-x1",
+      "vendor": "hank",
+      "modelNumber": "0281",
+      "mcu": "avr32dd20",
+      "flashable": "updi",
+      "embeddedVersion": "0281.0.7b19a51",
+      "embeddedModelNumber": "0281",
+      "verified": true,
+      "note": "(40W boost)",
+      "layout": "layouts/hank-lume-x1.json"
+    },
+    {
+      "name": "hank-lume-x1-32w",
+      "vendor": "hank",
+      "modelNumber": "0282",
+      "mcu": "avr32dd20",
+      "flashable": "updi",
+      "embeddedVersion": "0282.0.7b19a51",
+      "embeddedModelNumber": "0282",
+      "verified": true,
+      "note": "(32W boost)",
+      "layout": "layouts/hank-lume-x1-32w.json"
+    }
+  ],
+  "modelsWithoutHex": [],
+  "hexWithoutModel": []
+}

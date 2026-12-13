@@ -822,3 +822,21 @@ describe('dev fake: vendor firmware matched by defaults (add-defaults-match 7.1)
     expect(html).toContain('matched by default values, not by an identical build: <strong>0113 hank-emisar-d4v2</strong> from release r2025-07-07');
   });
 });
+
+describe('fork layout match (add-fork-layouts 4.2)', () => {
+  it('names the fork and commit for loneoceans\' Lume X1 build, with the experimental notice', async () => {
+    const hex = readFileSync(join(__dirname, 'fixtures', 'loneoceans', 'anduril.fireflies-lume-x1-40w-2026-02-18.hex'), 'utf8');
+    const flash = new Uint8Array(MEMORY_MAPS.attiny1616.regions.flash.size).fill(0xff);
+    flash.set(parseIntelHex(hex).data);
+    const { wf } = await connected({ mcu: 'attiny1616', flash, eeprom: new Uint8Array(256).fill(0xff) });
+    const st = editable(wf.state.settings);
+    expect(st).toMatchObject({
+      evidence: 'defaults', entry: { name: 'fireflies-lume-x1-40w' }, saved: false,
+      release: 'loneoceans-7b19a51', source: 'loneoceans/anduril, commit 7b19a51',
+    });
+    const html = settingsBlock(wf.state, wf, true).html;
+    expect(html).toContain('matched by default values, not by an identical build: <strong>0461 fireflies-lume-x1-40w</strong> from loneoceans/anduril, commit 7b19a51');
+    expect(html).toContain('<span class="tag">experimental</span>');
+    expect(html).not.toContain('from release loneoceans');
+  });
+});

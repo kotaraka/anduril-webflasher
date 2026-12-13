@@ -14,6 +14,7 @@
  */
 import type { Mcu } from '../lib/mcu';
 import type { EepromLayout, LayoutEvidence, ManifestEntry, ReleaseManifest } from '../lib/manifest';
+import { sourceLabel } from '../lib/manifest';
 import { matchBuild, type BuildMatch, type CatalogSource } from '../lib/build-match';
 import { buildBackupZip, type Backup, type BackupSection } from '../lib/backup';
 import { sha256Hex } from '../lib/hash';
@@ -106,8 +107,9 @@ export interface VersionCheck {
  */
 export type Identified =
   /** A catalog build with a layout, written as bytes (layout mode `skip`, or `advise` after a failed check; D7). */
-  | { kind: 'known'; model: string; name: string; release: string }
-  | { kind: 'no-layout'; model: string; name: string; release: string }
+  /** `source`: the match's source as `sourceLabel` names it, '' when unknown. */
+  | { kind: 'known'; model: string; name: string; source: string }
+  | { kind: 'no-layout'; model: string; name: string; source: string }
   | { kind: 'version-only'; versionString: string }
   | { kind: 'no-version' };
 
@@ -373,7 +375,7 @@ export class Session {
       // add-defaults-match D6: a build matched by its default values is written only when its EEPROM fits the layout
       const fits = writeCheck(m.layout, this.s.eeprom!, m.evidence);
       if (!fits.writable) {
-        throw new AndurilLightError('unknown-build', `Refused: this light's build was matched by its default values (${m.entry.modelNumber} ${m.entry.name}, release ${m.manifest.tag}), and its settings cannot be written safely. ${writeCheckText(fits)} Nothing was written.`);
+        throw new AndurilLightError('unknown-build', `Refused: this light's build was matched by its default values (${m.entry.modelNumber} ${m.entry.name}, ${sourceLabel(m.manifest)}), and its settings cannot be written safely. ${writeCheckText(fits)} Nothing was written.`);
       }
       let image: { layout: EepromLayout };
       try {
@@ -540,7 +542,7 @@ export class Session {
       warnings.push(warning);
     };
     const m = this.s.match as Extract<BuildMatch, { kind: 'matched' }>;
-    const which = `${m.entry.modelNumber} ${m.entry.name}, release ${m.manifest.tag}`;
+    const which = `${m.entry.modelNumber} ${m.entry.name}, ${sourceLabel(m.manifest)}`;
     const fits = writeCheck(m.layout, this.s.eeprom!, m.evidence);
     if (!fits.writable) {
       fail(new AndurilLightError('unknown-build', `Refused: this light's build was matched by its default values (${which}), and its settings cannot be written safely. ${writeCheckText(fits)} Nothing was written.`),
@@ -654,9 +656,9 @@ export class Session {
   /** How the light was identified, for a write without the flasher's layout (D4). */
   private identified(): Identified {
     const m = this.s.match!;
-    if (m.kind === 'matched') return { kind: 'known', model: m.entry.modelNumber, name: m.entry.name, release: m.manifest.tag };
+    if (m.kind === 'matched') return { kind: 'known', model: m.entry.modelNumber, name: m.entry.name, source: sourceLabel(m.manifest) };
     if (m.kind === 'unknown' && m.reason === 'no-layout' && m.entry) {
-      return { kind: 'no-layout', model: m.entry.modelNumber, name: m.entry.name, release: m.manifest?.tag ?? '' };
+      return { kind: 'no-layout', model: m.entry.modelNumber, name: m.entry.name, source: m.manifest ? sourceLabel(m.manifest) : '' };
     }
     const raw = this.s.backup!.versionString;
     return raw ? { kind: 'version-only', versionString: raw } : { kind: 'no-version' };
@@ -978,7 +980,7 @@ function checkRequirements(require: Requirements | undefined, light: LightFacts,
 function identifiedText(i: Identified): string {
   switch (i.kind) {
     case 'known':
-    case 'no-layout': return `${i.model} ${i.name}${i.release ? `, release ${i.release}` : ''}`;
+    case 'no-layout': return `${i.model} ${i.name}${i.source ? `, ${i.source}` : ''}`;
     case 'version-only': return `version string ${i.versionString}`;
     case 'no-version': return 'no version string';
   }
