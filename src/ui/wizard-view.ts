@@ -214,6 +214,11 @@ export class WizardView {
       case 'reset-settings': return this.run(() => wf.resetSettingsEdits());
       case 'apply-favourites': return this.run(() => wf.applyFavourites());
       case 'write-settings': return this.run(() => wf.writeSettings());
+      // One press: reconnect if needed, back up, write without a second review (retry-settings-write D1).
+      case 'retry-settings': return this.run(async () => {
+        await wf.retrySettingsWrite('last');
+        await this.refreshGranted();
+      });
       default: return Promise.resolve();
     }
   }
@@ -590,11 +595,16 @@ export class WizardView {
     const safe = s.zipSaved || keptInBrowser(s);
     return html`<div class="result bad" role="alert" data-focus><h3><span class="lamp fault" aria-hidden="true"></span>${p.kind === 'verify' ? 'Settings write failed' : 'Writing settings was interrupted'}</h3>
       <p>${p.error}</p>
-      <p>The settings on the light are now not known. Reconnect: the page reads a new backup and shows the settings as they are.
-        Your changes are kept: after reconnecting the same light they are back in the editor.
+      ${p.retry ? html`<p><strong>${p.retry}</strong></p>` : ''}
+      <p>The settings on the light are now not known. Your changes are kept.
+        ${p.kind === 'verify'
+          ? '"Retry write" writes again on this connection what still differs, without another review.'
+          : '"Retry write" reconnects the same light, reads a new backup and writes what is still missing, without another review.'}
+        "Reconnect" reads a new backup and puts your changes back in the editor, to review them first.
         ${safe ? (keptInBrowser(s) ? 'The backup from before the write stays in this browser.' : 'The backup from before the write is in the ZIP you saved.')
           : html`<strong>The backup from before the write is not kept in this browser.</strong> Save it as a ZIP first.`}</p>
-      <p class="actions">${safe ? '' : html`${key('save ZIP', 'download-backup', 'primary')} `}${key('reconnect', 'connect', safe ? 'primary' : 'plain')}</p></div>`;
+      <p class="actions">${safe ? '' : html`${key('save ZIP', 'download-backup', 'primary')} `}${key('retry write', 'retry-settings', safe ? 'primary' : 'plain')}
+        ${key('reconnect', 'connect')}</p></div>`;
   }
 
   private result(s: State): Raw {

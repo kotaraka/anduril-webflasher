@@ -158,3 +158,12 @@ Results of tests on real lights (tasks 1.1–1.3, 6.2, 7.x, 8.x, 9.2 of
                       and the write then succeeded; the settings were kept on the light.
 - Notes:              tested before the "different light" sentence was dropped for the same light after a
                       failed write (that fix is covered by tests only).
+
+### 2026-12-13 – one-press retry of a failed settings write (retry-settings-write task 3.2): UPDI light
+- Adapter:            thefreeman UPDI pogo adapter (CH340, USB 1A86:7523)
+- Tool:               anduril-webflasher dev server, claude/main with the change applied (uncommitted)
+- Test:               change a setting, lift the adapter, apply (fails), "retry write" with the adapter still lifted,
+                      put it back, "retry write" once
+- Result:             pass (maintainer). With the adapter lifted the page stayed on the failed-write result with the
+                      "no light answered" line; the second press reconnected, backed up and wrote without a review step:
+                      "Settings written and verified (1 change). The light starts with them after it is disconnected."

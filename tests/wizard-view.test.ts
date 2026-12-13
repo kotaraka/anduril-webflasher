@@ -489,9 +489,28 @@ describe('wizard frame: settings of this light (add-eeprom-editor 5.1-5.3)', () 
     expect(out).toContain('first at ramp_ceils[0]');
     expect(out).toContain('backup taken before');
     expect(out).toContain('<strong>The backup from before the write is not kept in this browser.</strong>');
-    expect(out).toContain('data-action="download-backup"');
-    expect(out).toContain('data-action="connect"');
+    // the backup is not safe yet: "save ZIP" is primary, the retry and reconnect keys plain
+    expect(out).toContain('<button type="button" class="primary" data-action="download-backup"');
+    expect(out).toContain('<button type="button" class="" data-action="retry-settings" >retry write</button>');
+    expect(out).toContain('<button type="button" class="" data-action="connect" >reconnect</button>');
+    expect(out.replace(/\s+/g, ' ')).toContain('Your changes are kept. &quot;Retry write&quot; writes again on this connection what still differs, without another review.');
+    expect(out.replace(/\s+/g, ' ')).toContain('"Reconnect" reads a new backup and puts your changes back in the editor, to review them first.');
     expect(out).not.toContain('settings-details');
+  });
+
+  it('retries a write whose read-back differed in one press, on the same connection', async () => {
+    const t = await light({ flash: hexOf(LUME), eeprom: saved() }, { library: new MemoryLibrary() });
+    const prog = (t.wf as unknown as { prog: FakeProgrammer }).prog;
+    prog.corruptEepromWrites = true;
+    t.wf.editSetting(ceil, 0, '120');
+    t.wf.reviewSettings();
+    await t.wf.writeSettings();
+    expect(t.out()).toContain('<button type="button" class="primary" data-action="retry-settings" >retry write</button>');
+    prog.corruptEepromWrites = false;
+    await (t.view as any).act('retry-settings');
+    expect(t.wf.state.phase.name).toBe('ready');
+    expect(prog.log.filter((l) => l === 'connect')).toHaveLength(1);
+    expect(t.out()).toContain('Settings written and verified (1 change)');
   });
 
   it('reports an interrupted write as a lost link, and the kept backup when it is in the library', async () => {
@@ -504,7 +523,40 @@ describe('wizard frame: settings of this light (add-eeprom-editor 5.1-5.3)', () 
     expect(out).toContain('Writing settings was interrupted');
     expect(out).toContain('connection lost');
     expect(out).toContain('The backup from before the write stays in this browser.');
-    expect(out).toContain('Your changes are kept: after reconnecting the same light they are back in the editor.');
+    expect(out.replace(/\s+/g, ' ')).toContain('Your changes are kept. &quot;Retry write&quot; reconnects the same light, reads a new backup and writes what is still missing, without another review.');
+    expect(out).toContain('<button type="button" class="primary" data-action="retry-settings" >retry write</button>');
+    expect(out).toContain('<button type="button" class="" data-action="connect" >reconnect</button>');
+    expect(out).not.toContain('class="primary" data-action="download-backup"');
+    // one press: reconnect, back up, write and verify, without the change list
+    await (t.view as any).act('retry-settings');
+    expect(t.wf.state.phase.name).toBe('ready');
+    const after = t.out();
+    expect(after).toContain('Settings written and verified (1 change)');
+    expect(after).not.toContain('class="confirm"');
+  });
+
+  it('says when no light answered on a retry, and keeps the retry key', async () => {
+    const h = { absent: false };
+    const t = setup({ mcu: 'avr32dd20' }, {
+      catalog, library: new MemoryLibrary(),
+      programmer: async () => new FakeProgrammer({ mcu: 'avr32dd20', flash: hexOf(LUME), eeprom: saved(), absent: h.absent }),
+    });
+    await t.wf.connect();
+    await t.wf.backup();
+    (t.wf as unknown as { prog: FakeProgrammer }).prog.failEepromWriteAfter = 0;
+    t.wf.editSetting(ceil, 0, '120');
+    t.wf.reviewSettings();
+    await t.wf.writeSettings();
+    h.absent = true;
+    await (t.view as any).act('retry-settings');
+    const out = t.out();
+    expect(out).toContain('Writing settings was interrupted');
+    expect(out).toMatch(/<p><strong>No light answered on the adapter \(.+\)\. Check the contact and press &quot;retry write&quot; again\.<\/strong><\/p>/);
+    expect(out).toContain('data-action="retry-settings"');
+    h.absent = false;
+    await (t.view as any).act('retry-settings');
+    expect(t.wf.state.phase.name).toBe('ready');
+    expect(t.out()).toContain('Settings written and verified (1 change)');
   });
 
   it('shows an unknown build read-only with the reason, the issue link and the EEPROM dump', async () => {
