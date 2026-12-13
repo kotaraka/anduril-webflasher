@@ -8,7 +8,8 @@ import { offsetRanges } from '../src/widget/view';
 import type { AndurilLightError } from '../src/core/session';
 import type { FakeProgrammer } from '../src/workflow/fake-programmer';
 import { eepromOf, hexOf, layoutOf, lightOf } from './session-helpers';
-import { unmatchedFlash } from './helpers';
+import { fixture, unmatchedFlash } from './helpers';
+import { parseIntelHex } from '../src/lib/ihex';
 import { FakeProgrammer as Fake } from '../src/workflow/fake-programmer';
 
 const PUBLIC = join(__dirname, '..', 'public');
@@ -710,4 +711,14 @@ describe('writeEeprom layout mode in the view (add-host-layout-write 6.2)', () =
 it('formats changed offsets as ranges (add-host-layout-write D4)', () => {
   expect(offsetRanges([0, 1, 2, 15, 0x22, 0x23, 0x100])).toBe('0x00–0x02, 0x0F, 0x22–0x23, 0x100');
   expect(offsetRanges([5])).toBe('0x05');
+});
+
+describe('read() of a build without release tags (add-commit-version-string 4.4)', () => {
+  it('resolves model 0461 and build 0.7b19a51 for loneoceans\' Lume X1 build', async () => {
+    const flash = parseIntelHex(fixture('loneoceans', 'anduril.fireflies-lume-x1-40w-2026-02-18.hex')).data;
+    lights.push(new Fake({ mcu: 'attiny1616', flash, eeprom: eepromOf('attiny1616', null) }));
+    const el = element();
+    const r = await withGesture(() => el.read());
+    expect(r).toMatchObject({ model: '0461', build: '0.7b19a51', mcu: 'attiny1616', layout: null });
+  });
 });

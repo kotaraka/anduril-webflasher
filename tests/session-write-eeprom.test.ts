@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { CatalogSource } from '../src/lib/build-match';
-import { toIntelHex } from '../src/lib/ihex';
+import { parseIntelHex, toIntelHex } from '../src/lib/ihex';
+import type { EepromLayout, ManifestEntry, ReleaseManifest } from '../src/lib/manifest';
 import { FakeProgrammer } from '../src/workflow/fake-programmer';
 import { NO_LAYOUT_WARNING } from '../src/core/session';
 import { brokenCatalog, catalog, confirming, eepromOf, hexOf, layoutOf, lightOf, rejection, session } from './session-helpers';
-import { unmatchedFlash, vendorFlash } from './helpers';
+import { fixture, unmatchedFlash, vendorFlash } from './helpers';
 
 const NEW = 'r2026-10-26';
 const LUME = layoutOf(NEW, 'hank-lume-x1'); // 0281, avr32dd20
@@ -541,5 +542,130 @@ describe('writeEeprom: layout mode (6.1, 7.1)', () => {
     const e = await rejection(s.writeEeprom({ eeprom: edited(fake, (x) => { x[LUME.eepStart + ceil] = 120; }), madeFor: made, layoutMode: 'enforce' }));
     expect(e.code).toBe('catalog');
     expect(fake.eepromWrites).toEqual([]);
+  });
+});
+
+describe('writeEeprom and write(): builds from a checkout without release tags (add-commit-version-string 4.1-4.3)', () => {
+  const LONE = parseIntelHex(fixture('loneoceans', 'anduril.fireflies-lume-x1-40w-2026-02-18.hex')).data; // 0461.0.7b19a51
+  const UP = layoutOf('r2026-12-11', 'fireflies-lume-x1-attiny1616');
+  const lone = { model: '0461', build: '0.7b19a51' };
+  /** The loneoceans flash with its commit swapped for another of the same length. */
+  const otherCommit = () => {
+    const f = LONE.slice();
+    const at = Buffer.from(f).indexOf('0461.0.7b19a51');
+    f.set(new TextEncoder().encode('0461.0.14be873'), at);
+    return f;
+  };
+  const loneLight = (flash = LONE, layout: EepromLayout | null = UP) => new FakeProgrammer({ mcu: 'attiny1616', flash, eeprom: eepromOf('attiny1616', layout) });
+  const at = 1 + UP.fields[0].offset;
+
+  it('accepts madeFor.build 0.<hash>, and the version check matches the same commit', async () => {
+    const fake = loneLight();
+    const { s } = session([fake]);
+    const w = s.writeEeprom({ eeprom: edited(fake, (e) => { e[at] ^= 1; }), madeFor: lone });
+    const c = await confirming(s);
+    expect(c.version).toEqual({ outcome: 'match', madeFor: lone, light: lone });
+    expect(c.bytes?.identified).toEqual({ kind: 'version-only', versionString: '0461.0.7b19a51' });
+    s.confirm();
+    await expect(w).resolves.toMatchObject({ versionCheck: 'match' });
+  });
+
+  it('accepts a 40-character commit', async () => {
+    const { s, open } = session([loneLight()]);
+    const e = await rejection(s.writeEeprom({ eeprom: new Uint8Array(4), madeFor: { model: '0461', build: `0.${'a'.repeat(40)}` } }));
+    expect(e.code).toBe('mismatch');
+    expect(open).toHaveBeenCalled();
+  });
+
+  it.each(['7b19a51', '0.7b19a5', '0.7B19A51', `0.${'a'.repeat(41)}`])('refuses madeFor.build %s with invalid-options naming the build', async (build) => {
+    const { s, open } = session([loneLight()]);
+    const e = await rejection(s.writeEeprom({ eeprom: new Uint8Array(4), madeFor: { model: '0461', build } }));
+    expect(e.code).toBe('invalid-options');
+    expect(e.message).toMatch(/build/);
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it('names a bare hash and the form it needs', async () => {
+    const { s } = session([loneLight()]);
+    const e = await rejection(s.writeEeprom({ eeprom: new Uint8Array(4), madeFor: { model: '0461', build: '7b19a51' } }));
+    expect(e.message).toContain('"7b19a51"');
+    expect(e.message).toContain('0.7b19a51');
+  });
+
+  it('strict: refuses another commit naming both builds', async () => {
+    const fake = loneLight(otherCommit());
+    const { s } = session([fake]);
+    const e = await rejection(s.writeEeprom({ eeprom: fake.region('eeprom'), madeFor: lone }));
+    expect(e).toMatchObject({ code: 'mismatch', detail: { field: 'build', expected: '0.7b19a51', found: '0.14be873' } });
+    expect(e.message).toContain('0461 0.14be873');
+    expect(fake.eepromWrites).toEqual([]);
+  });
+
+  it('warn: another commit goes to the confirmation with both builds, and the result says differs', async () => {
+    const fake = loneLight(otherCommit());
+    const { s } = session([fake]);
+    const w = s.writeEeprom({ eeprom: edited(fake, (e) => { e[at] ^= 1; }), madeFor: lone, version: 'warn' });
+    const c = await confirming(s);
+    expect(c.version).toEqual({ outcome: 'differs', madeFor: lone, light: { model: '0461', build: '0.14be873' } });
+    s.confirm();
+    await expect(w).resolves.toMatchObject({ versionCheck: 'differs' });
+  });
+
+  it('require.build compares the commit exactly', async () => {
+    const { s } = session([loneLight()]);
+    await expect(s.read({ require: { build: '0.7b19a51' } })).resolves.toMatchObject({ build: '0.7b19a51' });
+    const t = session([loneLight()]);
+    const e = await rejection(t.s.read({ require: { build: '0.7b19a5' } }));
+    expect(e).toMatchObject({ code: 'mismatch', detail: { field: 'build', expected: '0.7b19a5', found: '0.7b19a51' } });
+  });
+
+  describe('a catalog that has the commit build with a layout', () => {
+    // The commit build's layout differs from upstream's 0461 in the name of its first field.
+    const LONE_LAYOUT: EepromLayout = { ...UP, fields: UP.fields.map((f, i) => (i ? f : { ...f, name: `${f.name}_lone` })) };
+    const entry: ManifestEntry = {
+      file: 'anduril.fireflies-lume-x1-40w.hex', name: 'fireflies-lume-x1-40w', vendor: 'loneoceans', modelNumber: '0461', mcu: 'attiny1616',
+      flashable: 'updi', embeddedVersion: '0461.0.7b19a51', embeddedModelNumber: '0461', verified: true, sha256: '', layout: 'layouts/lone.json',
+    };
+    const release: ReleaseManifest = {
+      schema: 1, tag: 'lone', releaseDate: null, zip: '', zipSha256: '', source: { release: '', tree: '', license: '' },
+      entries: [entry], modelsWithoutHex: [], hexWithoutModel: [],
+    };
+    const withLone: CatalogSource = {
+      ...catalog,
+      index: async () => {
+        const i = await catalog.index();
+        return { ...i, releases: [{ tag: 'lone', releaseDate: null, hexCount: 1, manifest: 'lone' }, ...i.releases] };
+      },
+      manifest: async (p) => (p === 'lone' ? release : catalog.manifest(p)),
+      hexImage: async (e, m) => (m.tag === 'lone' ? LONE : catalog.hexImage(e, m)),
+      layout: async (m, p) => (m.tag === 'lone' ? LONE_LAYOUT : catalog.layout(m, p)),
+    };
+    const light = () => loneLight(LONE, LONE_LAYOUT);
+
+    it('write(): an image made for 0.<hash> takes that entry\'s layout', async () => {
+      const fake = light();
+      const { s } = session([fake], { catalog: withLone });
+      const w = s.write({ eeprom: edited(fake, (e) => { e[at] ^= 1; }), madeFor: lone });
+      const c = await confirming(s);
+      expect(c.changes?.length).toBe(1);
+      s.cancel();
+      expect((await rejection(w)).code).toBe('cancelled');
+    });
+
+    it('write(): the refusal names the light\'s build as 0.<hash>', async () => {
+      const fake = light();
+      const { s } = session([fake], { catalog: withLone });
+      const e = await rejection(s.write({ eeprom: fake.region('eeprom'), madeFor: { model: '0461', build: '2026-12-11' } }));
+      expect(e.code).toBe('mismatch');
+      expect(e.message).toContain("this light's build (0461 0.7b19a51)");
+    });
+
+    it('writeEeprom() enforce: the refusal names the light\'s build as 0.<hash>', async () => {
+      const fake = light();
+      const { s } = session([fake], { catalog: withLone });
+      const e = await rejection(s.writeEeprom({ eeprom: fake.region('eeprom'), madeFor: { model: '0461', build: '2026-12-11' }, version: 'warn', layoutMode: 'enforce' }));
+      expect(e.code).toBe('mismatch');
+      expect(e.message).toContain("this light's build (0461 0.7b19a51)");
+    });
   });
 });

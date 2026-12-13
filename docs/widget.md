@@ -86,7 +86,7 @@ fuses, user row or lock byte), matches the flash against the catalog, and resolv
 | Field | Type | Meaning |
 |-------|------|---------|
 | `model` | `string \| null` | Model number, e.g. `"0461"`; from the version string when the build is not in the catalog; null without one. |
-| `build` | `string \| null` | Build date `YYYY-MM-DD` from the version string. |
+| `build` | `string \| null` | The build from the version string, the text after the model number's dot: a build date `YYYY-MM-DD`, or `0.<commit>` for firmware built from a checkout without release tags (loneoceans' builds for the Lume X1 report `0461.0.7b19a51`, so `build` is `"0.7b19a51"`). Such a build has no date. Null without a version string. |
 | `mcu` | `string` | `attiny1616`, `avr32dd20`, `attiny1634` or `attiny85`. |
 | `name` | `string \| null` | Catalog name of the build, e.g. `hank-lume-x1`; null for an unknown build. |
 | `serial` | `string \| null` | Factory serial number as uppercase hex; null on ISP MCUs, which have none. |
@@ -129,7 +129,7 @@ document.getElementById('write').addEventListener('click', async () => {
 | Option | Required | Meaning |
 |--------|----------|---------|
 | `eeprom` | yes | The image: Intel HEX text, or a `Uint8Array` starting at EEPROM address 0. |
-| `madeFor` | yes | `{ model, build }`: the model number and build date (`YYYY-MM-DD`) the image was made for. |
+| `madeFor` | yes | `{ model, build }`: the model number and build the image was made for, as `read()` reports them: a date `YYYY-MM-DD` or `0.<commit>`. |
 | `require` | no | See [Host requirements](#host-requirements). |
 | `adapter` | no | `'updi'` or `'usbasp'`, see [Loading it](#loading-it). |
 
@@ -250,7 +250,7 @@ document.getElementById('write-raw').addEventListener('click', async () => {
 | Option | Required | Meaning |
 |--------|----------|---------|
 | `eeprom` | yes | The image: Intel HEX text, or a `Uint8Array` starting at EEPROM address 0. Intel HEX may cover only part of the EEPROM: the bytes it does not cover keep the light's values, in every layout mode. |
-| `madeFor` | yes | `{ model, build }`: the model number (letters, digits and `=._-`, at most 16 characters, e.g. `0631`) and build date (`YYYY-MM-DD`) of the firmware your layout describes. The user sees them as your page's claim, so they cannot be prose. |
+| `madeFor` | yes | `{ model, build }`: the model number (letters, digits and `=._-`, at most 16 characters, e.g. `0631`) and build of the firmware your layout describes: a date `YYYY-MM-DD`, or `0.<commit>` with 7 to 40 lowercase hex digits (e.g. `0.7b19a51`) for a build without release tags. A bare commit such as `7b19a51` is refused: pass the build as `read()` reports it. The user sees them as your page's claim, so they cannot be prose. |
 | `note` | no | Text of at most 500 characters, shown to the user under "Note from {host}:" (as plain text; markup is shown literally). Say what the image changes. |
 | `version` | no | `'strict'` (default) or `'warn'`; see below. |
 | `layoutMode` | no | `'advise'` (default), `'enforce'` or `'skip'`: how much the flasher's own layouts count; see below. Not to be confused with `read()`'s `layout`, which is the layout itself. |
@@ -258,7 +258,7 @@ document.getElementById('write-raw').addEventListener('click', async () => {
 | `adapter` | no | `'updi'` or `'usbasp'`, see [Loading it](#loading-it). |
 
 Options the component does not support reject with `invalid-options` before any device chooser
-opens: a missing or malformed `madeFor`, a `version` other than `strict` or `warn`, a `layoutMode`
+opens: a missing or malformed `madeFor` (including a build that is a bare commit without its `0.`), a `version` other than `strict` or `warn`, a `layoutMode`
 other than `enforce`, `advise` or `skip`, a `layout` option (the name is `layoutMode`), or a note
 that is not text of at most 500 characters. An image that is neither Intel HEX text nor bytes
 rejects with `invalid-image`. The options are read once, at the call. Then the
@@ -267,8 +267,9 @@ in layout mode `skip`) tries the catalog again if it could not be read. In layou
 it rejects with `catalog` when it still cannot: without it the component cannot tell whether it
 knows the layout.
 
-**The version check.** The component compares `madeFor` with the model number and build date of
-the version string in the light's flash:
+**The version check.** The component compares `madeFor` with the model number and build of
+the version string in the light's flash. The build matches only as the same text: `0.7b19a51`
+matches `0461.0.7b19a51` and nothing else, not a longer or shorter commit.
 
 - `version: 'strict'` rejects with `mismatch` when they differ (`detail.field` `model` or
   `build`, with `expected` and `found`) or when the flash holds no version string
@@ -402,7 +403,7 @@ await light.write({ eeprom, madeFor: { model: '0461', build: '2026-10-26' }, req
 |-------|---------------|
 | `model` | model number from the light's version string |
 | `mcu` | the MCU |
-| `build` | build date `YYYY-MM-DD` |
+| `build` | build from the light's version string, `YYYY-MM-DD` or `0.<commit>`, compared as the same text |
 | `serial` | factory serial number (case and spaces ignored) |
 
 A value that differs rejects with `mismatch`, and the error's `detail` names `field` (`model`,
@@ -495,7 +496,7 @@ import { AndurilLightError, ERROR_CODES } from 'https://zeroflow.github.io/andur
 | `catalog` | `write()`, `writeEeprom()` in layout mode `enforce`: the catalog could not be read (offline, mirror down, your CSP). `read()` resolves instead, with `catalogError`; `writeEeprom()` in layout mode `advise` (the default) states it in the confirmation, in `skip` does not need it. |
 | `mismatch` | A [host requirement](#host-requirements) differs, the layouts of image and light differ, or (`writeEeprom()` in version mode `strict`) the light's version string differs from `madeFor` or is missing. `detail.field`, `detail.expected` and `detail.found` name the difference; for a layout difference they are display text (e.g. `field ramp_ceils`, `settings size`, `channel modes`), not a format to parse. |
 | `invalid-image` | `write()`: no `madeFor`, no image, or the image is too short, lacks the marker or holds a value out of range (`detail.problems`). `writeEeprom()`: no image, broken Intel HEX, an image larger than the EEPROM, and (layout mode `enforce`) a value out of range, no marker, or bytes changed outside the settings block. |
-| `invalid-options` | `writeEeprom()`: a missing or malformed `madeFor`, an unknown `version` or `layoutMode`, the option `layout` (it is `layoutMode`), or a note that is not text of at most 500 characters. Nothing was connected. |
+| `invalid-options` | `writeEeprom()`: a missing or malformed `madeFor` (a build that is neither `YYYY-MM-DD` nor `0.<commit>`), an unknown `version` or `layoutMode`, the option `layout` (it is `layoutMode`), or a note that is not text of at most 500 characters. Nothing was connected. |
 | `light-changed` | `write()`, `writeEeprom()`: after the user pressed write, the light's EEPROM differed from the one the write was planned from. Nothing was written; the next call reads a new backup. |
 | `connection` | The connection was lost while reading or writing. No partial backup is handed over; after a lost write the backup from before it holds the previous settings. |
 | `verify` | The settings read back differ from those written (`detail.field`: the first difference; for a write without the flasher's layout the offset, e.g. `0x1F`). |

@@ -59,6 +59,15 @@ const VERSION_RE = new RegExp(
 const COMMIT_RE = new RegExp(`(?<![${MODEL_CHARS}])([0-9][${MODEL_CHARS}]{3,7})\\.0\\.([0-9a-f]{7,40})(?![0-9a-z])`, 'g');
 const LEGACY_RE = /(?<!\d)(\d{4})(\d{2})(\d{2})(\d{4})(?!\d)/g;
 
+/**
+ * The build of a dotted version string: the text after the model's dot, a date or `0.<hash>`
+ * (`0461.0.7b19a51` -> `0.7b19a51`). Null without a dot.
+ */
+export function buildOf(version: string): string | null {
+  const dot = version.indexOf('.');
+  return dot < 0 ? null : version.slice(dot + 1);
+}
+
 /** True when a build is a `YYYY-MM-DD` date (not `0.<hash>`). */
 export const isDateBuild = (build: string): boolean => /^\d{4}-\d{2}-\d{2}$/.test(build);
 

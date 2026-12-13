@@ -17,7 +17,7 @@ import type { EepromLayout, LayoutEvidence, ManifestEntry, ReleaseManifest } fro
 import { matchBuild, type BuildMatch, type CatalogSource } from '../lib/build-match';
 import { buildBackupZip, type Backup, type BackupSection } from '../lib/backup';
 import { sha256Hex } from '../lib/hash';
-import { extractVersion, parseVersionString, type VersionResult } from '../lib/version';
+import { buildOf, extractVersion, parseVersionString, type VersionResult } from '../lib/version';
 import { decode, diff, type Change } from '../lib/settings';
 import { describeChange, type ChangeText } from '../lib/settings-model';
 import { layoutsAgree } from '../lib/layout-agree';
@@ -280,6 +280,11 @@ interface LightFacts {
   serial: string | null;
 }
 
+/** The matched entry's build as its version string names it, for messages; the release without one. */
+function lightBuild(m: { entry: { embeddedVersion?: string | null }; manifest: { tag: string } }): string {
+  return (m.entry.embeddedVersion && buildOf(m.entry.embeddedVersion)) || m.manifest.tag;
+}
+
 function versionFacts(v: VersionResult): { model: string | null; build: string | null; raw: string | null } {
   return v.status === 'found'
     ? { model: v.version.modelNumber, build: v.version.buildDate, raw: v.version.raw }
@@ -383,7 +388,7 @@ export class Session {
       const differs = layoutsAgree(image.layout, m.layout);
       if (differs) {
         throw new AndurilLightError('mismatch',
-          `Refused: the image was made for ${made.model} ${made.build}, whose settings differ from this light's build (${m.entry.modelNumber} ${m.entry.embeddedVersion?.split('.')[1] ?? m.manifest.tag}) in ${differs.what}: ${differs.image} against ${differs.light}.`,
+          `Refused: the image was made for ${made.model} ${made.build}, whose settings differ from this light's build (${m.entry.modelNumber} ${lightBuild(m)}) in ${differs.what}: ${differs.image} against ${differs.light}.`,
           { field: differs.what, expected: differs.image, found: differs.light });
       }
       const current = decode(m.layout, this.s.eeprom!);
@@ -557,7 +562,7 @@ export class Session {
     const differs = made_ && layoutsAgree(made_.layout, m.layout);
     if (differs) {
       fail(new AndurilLightError('mismatch',
-        `Refused: the image was made for ${made.model} ${made.build}, whose settings differ from this light's build (${m.entry.modelNumber} ${m.entry.embeddedVersion?.split('.')[1] ?? m.manifest.tag}) in ${differs.what}: ${differs.image} against ${differs.light}. Nothing was written.`,
+        `Refused: the image was made for ${made.model} ${made.build}, whose settings differ from this light's build (${m.entry.modelNumber} ${lightBuild(m)}) in ${differs.what}: ${differs.image} against ${differs.light}. Nothing was written.`,
         { field: differs.what, expected: differs.image, found: differs.light }),
       // The user's line names what differs, not the layouts' details (those are in enforce's error).
       `these settings were made for firmware ${made.model} ${made.build}, which stores ${differs.what} differently from this light's firmware, so they may come out wrong`);
@@ -990,7 +995,8 @@ function optionsError(what: string): AndurilLightError {
 }
 
 const MADE_FOR_MODEL = /^[0-9A-Za-z][0-9A-Za-z=._-]{0,15}$/;
-const MADE_FOR_BUILD = /^\d{4}-\d{2}-\d{2}$/;
+/** A build date, or `0.<hash>` of a build from a checkout without release tags (add-commit-version-string D4). */
+const MADE_FOR_BUILD = /^(\d{4}-\d{2}-\d{2}|0\.[0-9a-f]{7,40})$/;
 
 interface EepromOptions {
   eeprom: string | Uint8Array;
@@ -1015,8 +1021,13 @@ function eepromOptions(opts: WriteEepromOptions): EepromOptions {
   const model: unknown = madeFor?.model;
   const build: unknown = madeFor?.build;
   if (typeof model !== 'string' || typeof build !== 'string') throw optionsError('madeFor needs a model and a build');
-  if (!MADE_FOR_MODEL.test(model.trim()) || !MADE_FOR_BUILD.test(build.trim())) {
-    throw optionsError('madeFor must be a model number such as 0631 and a build date YYYY-MM-DD');
+  if (!MADE_FOR_MODEL.test(model.trim())) throw optionsError('madeFor.model must be a model number such as 0631');
+  if (/^[0-9a-f]{7,40}$/.test(build.trim())) {
+    // a bare commit: quoting it is safe, it is hex only
+    throw optionsError(`madeFor.build "${build.trim()}" is a bare commit; a build without a date is written "0.${build.trim()}"`);
+  }
+  if (!MADE_FOR_BUILD.test(build.trim())) {
+    throw optionsError('madeFor.build must be a build date YYYY-MM-DD or 0.<commit> for a build without release tags');
   }
   const eeprom: unknown = o.eeprom;
   if (!(typeof eeprom === 'string' || eeprom instanceof Uint8Array)) {
