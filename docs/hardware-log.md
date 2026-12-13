@@ -149,3 +149,12 @@ Results of tests on real lights (tasks 1.1–1.3, 6.2, 7.x, 8.x, 9.2 of
 - Test:               `navigator.serial.getPorts()` before and after unplugging and replugging the adapter's USB cable
 - Result:             same object (`a === b` is `true`); `getInfo()` gives `{ usbVendorId: 6790, usbProductId: 29987 }` (1A86:7523)
 - Notes:              "reconnect" therefore finds the adapter in step 1 of design D2 (same object). The USB id match (step 2) is only a fallback, for browsers that hand out a new object. The USBasp was not tested.
+
+### 2026-12-13 – edits kept after a failed settings write (keep-settings-edits-after-failed-write task 4.2): UPDI light
+- Adapter:            thefreeman UPDI pogo adapter (CH340, USB 1A86:7523)
+- Tool:               anduril-webflasher dev server, claude/main with the change applied (uncommitted)
+- Test:               connect, change a setting, lift the adapter, put it back, review, apply (fails), reconnect
+- Result:             ok: the change was back in the editor as a pending edit, "review changes" listed it,
+                      and the write then succeeded; the settings were kept on the light.
+- Notes:              tested before the "different light" sentence was dropped for the same light after a
+                      failed write (that fix is covered by tests only).

@@ -504,6 +504,7 @@ describe('wizard frame: settings of this light (add-eeprom-editor 5.1-5.3)', () 
     expect(out).toContain('Writing settings was interrupted');
     expect(out).toContain('connection lost');
     expect(out).toContain('The backup from before the write stays in this browser.');
+    expect(out).toContain('Your changes are kept: after reconnecting the same light they are back in the editor.');
   });
 
   it('shows an unknown build read-only with the reason, the issue link and the EEPROM dump', async () => {

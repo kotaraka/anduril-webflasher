@@ -591,6 +591,7 @@ export class WizardView {
     return html`<div class="result bad" role="alert" data-focus><h3><span class="lamp fault" aria-hidden="true"></span>${p.kind === 'verify' ? 'Settings write failed' : 'Writing settings was interrupted'}</h3>
       <p>${p.error}</p>
       <p>The settings on the light are now not known. Reconnect: the page reads a new backup and shows the settings as they are.
+        Your changes are kept: after reconnecting the same light they are back in the editor.
         ${safe ? (keptInBrowser(s) ? 'The backup from before the write stays in this browser.' : 'The backup from before the write is in the ZIP you saved.')
           : html`<strong>The backup from before the write is not kept in this browser.</strong> Save it as a ZIP first.`}</p>
       <p class="actions">${safe ? '' : html`${key('save ZIP', 'download-backup', 'primary')} `}${key('reconnect', 'connect', safe ? 'primary' : 'plain')}</p></div>`;
