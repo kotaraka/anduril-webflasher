@@ -139,7 +139,35 @@ describe('Version Check readout', () => {
     expect(out.match(/class="dot zero"/g)!.length).toBe(1 + 2); // 0281, then 2026 and 10
     expect(out).toContain('class="blink small"');
     expect(out.match(/class="blink-group"/g)!.length).toBe(3);
-    expect(out).toMatch(/<dt>build<\/dt><dd><span class="lamp-word"><span class="lamp ok"/);
+    expect(out).toMatch(/<dt>build<\/dt><dd class="build"><span class="lamp-word"><span class="lamp ok"/);
     expect(out).toContain('<dt>model</dt><dd>not in catalog</dd>');
+  });
+});
+
+describe('Version Check readout of a commit build (add-commit-version-string 5.1)', () => {
+  /** Each cell of the build readout: its character and what is drawn for it. */
+  const cells = (html: string) => html.split('<span class="blink-digit').slice(1).map((c) => ({
+    ch: /<span class="blink-char">(.)<\/span>/.exec(c)![1],
+    mark: c.includes('class="buzz"') ? 'buzz' : c.includes('class="dot zero"') ? 'bar' : String((c.match(/class="dot"/g) ?? []).length),
+  }));
+  const build = (b: string) => {
+    const out = display({ mcu: 'attiny1616', signature: '1E 94 21', buildDate: b }).html;
+    return out.slice(out.indexOf('<p class="display-caption">build</p>'), out.indexOf('</div>'));
+  };
+
+  it('blinks 0, then the digits as dots and a-f as buzz marks', () => {
+    const out = build('0.7b19a51');
+    expect(cells(out).map((c) => `${c.ch}:${c.mark}`)).toEqual(['0:bar', '7:7', 'b:buzz', '1:1', '9:9', 'a:buzz', '5:5', '1:1']);
+    expect(out).toContain('aria-label="build commit 7b19a51"');
+    expect(out).toContain('role="img"');
+    // the separator after 0 is drawn like the date's dash
+    expect(out.match(/class="blink-sep"/g)).toHaveLength(1);
+    expect(out).not.toContain('build date');
+  });
+
+  it('draws a date as before', () => {
+    const out = build('2026-10-26');
+    expect(out).toContain('aria-label="build date 2026-10-26"');
+    expect(out).not.toContain('buzz');
   });
 });

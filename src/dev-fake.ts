@@ -27,6 +27,12 @@
  * (`release=<tag>`, default the newest layout-only release), with the version string
  * `<model>.<date>` (`date=`, default 2025-11-02) as vendor firmware has it. `settings=` as above:
  *   `?fake=attiny1634&vendor=hank-emisar-d4v2&settings=saved`
+ *
+ * A build from a checkout without release tags (add-commit-version-string 5.2): `loneoceans`
+ * loads loneoceans' hex for the MCU from `tests/fixtures/loneoceans/` as the flash, with the
+ * version string in commit form (attiny1616: `0461.0.7b19a51`, avr32dd20: `0462.0.7b19a51`,
+ * attiny85: `0445.0.fb58c40`). The EEPROM is erased:
+ *   `?fake=attiny1616&loneoceans`
  */
 import { isIspMcu, type Mcu } from './lib/mcu';
 import { MEMORY_MAPS } from './workflow/memory-map';
@@ -35,6 +41,7 @@ import type { Programmer } from './workflow/programmer';
 import { PAGE_BASE, loadHexImage, loadIndex, loadLayout, loadLayoutIndex, loadManifest } from './lib/catalog-source';
 import { defaultsOf } from './lib/settings';
 import { hexBytes } from './lib/defaults-match';
+import { parseIntelHex } from './lib/ihex';
 import type { EepromLayout, LayoutOnlyManifest } from './lib/manifest';
 
 /** Flash and EEPROM of a light that runs a catalog hex (`hex=`, `release=`, `unknown`, `settings=saved`). */
@@ -84,6 +91,21 @@ async function vendorLight(q: URLSearchParams, mcu: Mcu, base: string): Promise<
   return { flash, eeprom: eepromFor(q, mcu, layout) };
 }
 
+const LONEOCEANS: Partial<Record<Mcu, string>> = {
+  attiny1616: 'anduril.fireflies-lume-x1-40w-2026-02-18.hex',
+  avr32dd20: 'anduril.fireflies-lume-x1-avr32dd20-2026-02-18.hex',
+  attiny85: 'anduril.fireflies-e12c-2024-01-20.hex',
+};
+
+/** loneoceans' hex for `mcu` (`loneoceans`), loaded by the dev server from the test fixtures. */
+async function loneoceansLight(mcu: Mcu): Promise<{ flash: Uint8Array; eeprom: Uint8Array }> {
+  const file = LONEOCEANS[mcu];
+  if (!file) throw new Error(`fake: no loneoceans hex for ${mcu}`);
+  const hexes = import.meta.glob<string>('../tests/fixtures/loneoceans/*.hex', { query: '?raw', import: 'default' });
+  const text = await hexes[`../tests/fixtures/loneoceans/${file}`]();
+  return { flash: parseIntelHex(text).data, eeprom: new Uint8Array(MEMORY_MAPS[mcu].regions.eeprom.size).fill(0xff) };
+}
+
 /** `base`: where the catalog is (the widget's example page is not at the site root). */
 export function fakeProgrammerFromUrl(search: string, base = PAGE_BASE): (() => Promise<Programmer>) | null {
   const q = new URLSearchParams(search);
@@ -95,7 +117,8 @@ export function fakeProgrammerFromUrl(search: string, base = PAGE_BASE): (() => 
   const serials = isIspMcu(mcu) ? [] : [q.get('serial'), q.get('serial2')].filter((s): s is string => s !== null);
   let device: FakeProgrammer | null = null;
   let connects = 0;
-  const fromCatalog = q.get('hex') ? catalogLight(q, mcu, base) : q.get('vendor') ? vendorLight(q, mcu, base) : null;
+  const fromCatalog = q.get('hex') ? catalogLight(q, mcu, base) : q.get('vendor') ? vendorLight(q, mcu, base)
+    : q.has('loneoceans') ? loneoceansLight(mcu) : null;
   return async () => {
     const serial = serials.length ? serials[connects++ % serials.length] : undefined;
     const light = fromCatalog ? await fromCatalog : { flash, eeprom: q.get('eeprom') ? serialBytes(q.get('eeprom')!) : new Uint8Array([1, 2, 3]) };

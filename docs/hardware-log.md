@@ -55,8 +55,12 @@ Results of tests on real lights (tasks 1.1–1.3, 6.2, 7.x, 8.x, 9.2 of
 - Tool:               anduril-webflasher dev server, claude/main with the unlock patch (b952f07)
 - Connect:            ok
 - Signature:          1E 94 21 -> attiny1616, flash 16 KiB
-- Version string:     0461.2026-10-26 (installed build from loneoceans' site) -> 0461
+- Version string:     0461.2026-10-26 -> 0461
                       fireflies-lume-x1-attiny1616, "up to date" with r2026-10-26; reflashed with the release hex
+                      Correction (2026-12-13): this entry first said the installed build came from loneoceans'
+                      site. It did not: all 15 hex files on loneoceans.com/labs/lume (checked 2026-12-13) carry
+                      the commit form `MODEL.0.<hash>` (e.g. 0461.0.7b19a51), never a date. Where the dated
+                      build on the light came from is not recorded (change add-commit-version-string).
 - Backup:             read by the page (required before flashing), files not saved
 - Flash + verify:     ok
 - Fuses after flash:  result of the page's fuse check not recorded (see the DA1K entry for a full comparison)
@@ -92,3 +96,49 @@ Results of tests on real lights (tasks 1.1–1.3, 6.2, 7.x, 8.x, 9.2 of
 - light-changed:      `read()` on the D4v2 FET+1, `write()` started, clip moved to the D4v2 boost before
                       pressing write: `light-changed`, nothing written.
 - Not reported:       Stellar X4; model and build of the D4v2 boost.
+
+### 2026-12-13 – `writeEeprom()` on hardware (add-host-layout-write task 5.1): Stellar X4 (attiny1616, UPDI)
+- Tool:               dev server (claude/main, uncommitted add-host-layout-write), `examples/widget.html`,
+                      "write with writeEeprom()"; images from `npm run mock-eeprom` on the light's backup
+                      (`ramp_ceils[0]` 130 → 120 at 0x06), procedure in `docs/testing-writeeeprom.md`.
+- Light:              0461 2026-12-11 fireflies-lume-x1-attiny1616, 1E 94 21;
+                      the catalog has its layout, `?catalog=nolayout` made it unknown.
+- Unknown, strict, madeFor 0461/2026-10-26: refused, `mismatch` "…the light runs 0461 2026-12-11 (the build
+                      differs). Nothing was written. …", no confirmation.
+- Unknown, warn, advise, same madeFor: confirmation "Write 1 byte of settings from localhost to the light?"
+                      with the version line, the "does not know where this firmware keeps its settings" warning,
+                      "Identified as …", the no-note line, "Byte at 0x06" and the save-ZIP hint.
+- Unknown, enforce:   refused, `unknown-build` "…(layout mode enforce). Nothing was written."
+- Known, skip:        confirmation with "Identified as 0461 fireflies-lume-x1-attiny1616, release r2026-12-11.",
+                      no layout line, no warning, the host's note as text.
+- 04-unchanged.hex:   "The image holds the bytes the light has already. Nothing was written."
+- Not done:           the writes themselves (the maintainer cancelled at each confirmation; byte writes and
+                      verification on UPDI and ISP lights were covered by add-embeddable-widget 5.1 with `write()`);
+                      the ISP light (maintainer: the USBasp is only another protocol under the same write path).
+- UI finding:         every confirmation had the fault-red frame, so a `skip` confirmation read as an error.
+                      Changed: the confirmation has a neutral frame (housing ink); warnings keep the caution line,
+                      red is for refusals and faults only.
+
+### 2026-12-13 – a build without a date on hardware (add-commit-version-string task 6.2): Stellar X4 (attiny1616, UPDI)
+- Tool:               dev server (claude/feature-commit-version-string at ee19520), main page and
+                      `examples/widget.html`.
+- Before:             backup of 0461 2026-12-11 fireflies-lume-x1-attiny1616, 1E 94 21, serial 304F 314D 3243 E143 0B22.
+- Restore:            loneoceans' `anduril.fireflies-lume-x1-40w-2026-02-18.hex` (tests/fixtures/loneoceans), renamed to
+                      the backup scheme `lume-x1_attiny1616_20261213-120000_flash.hex`. A name with `-` before the MCU
+                      (`lume-x1-attiny1616_…`) is refused ("cannot tell the MCU"), as intended.
+- Read again:         model 0461, build readout `0 - 7 b 1 9 a 5 1` with buzz marks for b and a; build row
+                      "commit 7b19a51, age unknown · r2026-12-11 available".
+- Version Check:      the light blinks 0461, 0, 7, buzz, 1, 9, buzz, 5, 1: the same as the panel.
+- `writeEeprom()`:    madeFor 0461 / 0.7b19a51, strict, advise. The light's EEPROM after the restore was erased (all 0xFF;
+                      the restore erases the chip and his firmware had not saved settings yet).
+                      Image equal to the light's EEPROM: "The image holds the bytes the light has already. Nothing was
+                      written." (the version check passed before the compare).
+                      Image from the r2026-12-11 backup (`mock-eeprom --poke 0x06=120`): the confirmation listed 66 bytes
+                      at 0x00–0x41, because the light no longer had those settings. Cancelled; the flasher compared correctly,
+                      the image was wrong.
+                      Image from the erased EEPROM with 0x06 = 120: confirmation "Write 1 byte of settings from localhost
+                      to the light?", the version line, the "does not know where this firmware keeps its settings" warning,
+                      "Identified only by its version string 0461.0.7b19a51.", "Byte at 0x06". Written: "1 byte written and
+                      verified".
+- After:              r2026-12-11 flashed back and the settings restored from the backup (maintainer: "restore ok,
+                      settings flash ok").

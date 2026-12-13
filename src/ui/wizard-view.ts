@@ -447,7 +447,11 @@ export class WizardView {
       if (id.version.isDevBuild) d.devSuffix = id.version.devSuffix;
       const rel = s.manifest?.tag;
       if (id.kind === 'identified') {
-        d.buildStatus = id.status === 'update' ? { lamp: 'up', word: `${rel} available` } : { lamp: 'ok', word: 'latest' };
+        d.buildStatus =
+          id.status === 'update' ? { lamp: 'up', word: `${rel} available` }
+          // a build without a date cannot be compared with the release: no arrow, no "latest"
+          : id.status === 'age-unknown' ? { lamp: 'off', word: `commit ${id.version.commit}, age unknown · ${rel} available` }
+          : { lamp: 'ok', word: 'latest' };
       } else if (id.kind === 'not-in-release') {
         d.buildStatus = { lamp: 'off', word: `not in ${rel}` };
       }
@@ -475,7 +479,7 @@ export class WizardView {
         return html``;
       case 'not-in-release':
         return html`<div class="ident">
-          <p>Installed: model <span class="num">${id.version.modelNumber}</span>, build ${id.version.buildDate}${dev(id.version)}.</p>
+          <p>Installed: model <span class="num">${id.version.modelNumber}</span>, ${id.version.commit ? `commit ${id.version.commit}` : `build ${id.version.buildDate}`}${dev(id.version)}.</p>
           ${caution(html`Release ${rel} has no hex for model ${id.version.modelNumber}. No update is offered. Try another release, or choose a model by hand.`)}</div>`;
       case 'not-flashable':
         return html`<div class="ident">

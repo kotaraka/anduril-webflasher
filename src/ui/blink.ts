@@ -1,4 +1,5 @@
 import { html, type Raw } from './dom';
+import { isDateBuild } from '../lib/version';
 
 /**
  * The model number as Anduril's Version Check blinks it: each digit as that many
@@ -32,11 +33,25 @@ export function blinkReadout(modelNumber: string): Raw {
 }
 
 /**
- * The build date as the Version Check blinks it after the model number, smaller:
- * year, month and day as groups that stay whole (with their dash) when the row wraps.
+ * The build as the Version Check blinks it after the model number, smaller. A date: year, month
+ * and day as groups that stay whole (with their dash) when the row wraps. A build without release
+ * tags (`0.<hash>`, add-commit-version-string D6): `0`, then the hash, whose digits blink as dots
+ * and whose letters a-f buzz; each buzz is a zigzag in the dots' colour and a digit's cell width.
  */
-export function blinkDate(buildDate: string): Raw {
-  const groups = buildDate.split('-');
-  return html`<span class="blink small" role="img" aria-label="build date ${buildDate}">${groups.map((g, i) =>
-    html`<span class="blink-group">${i ? html`<span class="blink-sep" aria-hidden="true">-</span>` : ''}${blinkGroup(g)}</span>`)}</span>`;
+export function blinkBuild(build: string): Raw {
+  if (isDateBuild(build)) {
+    return html`<span class="blink small" role="img" aria-label="build date ${build}">${build.split('-').map((g, i) =>
+      html`<span class="blink-group">${i ? sep : ''}${blinkGroup(g)}</span>`)}</span>`;
+  }
+  const commit = /^0\.([0-9a-f]+)$/.exec(build)?.[1];
+  if (!commit) return html`<span class="small">${build}</span>`;
+  return html`<span class="blink small" role="img" aria-label="build commit ${commit}"><span class="blink-group">${blinkGroup('0')}</span><span class="blink-group hash">${sep}${
+    [...commit].map((ch) => (ch >= '0' && ch <= '9' ? blinkDigit(ch, Number(ch)) : buzzCell(ch)))}</span></span>`;
+}
+
+const sep = html`<span class="blink-sep" aria-hidden="true">-</span>`;
+
+/** A letter of a commit: the light buzzes it instead of counting it out. */
+function buzzCell(ch: string): Raw {
+  return html`<span class="blink-digit"><span class="blink-char">${ch}</span><span class="blink-dots" aria-hidden="true"><svg class="buzz" viewBox="0 0 20 6" preserveAspectRatio="none"><polyline points="0,5 2.5,1 5,5 7.5,1 10,5 12.5,1 15,5 17.5,1 20,5"/></svg></span></span>`;
 }

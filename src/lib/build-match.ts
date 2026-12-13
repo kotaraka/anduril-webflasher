@@ -18,7 +18,7 @@ import {
   type ReleaseIndex,
   type ReleaseManifest,
 } from './manifest';
-import { parseVersionString } from './version';
+import { isDateBuild, parseVersionString } from './version';
 
 export interface CatalogSource {
   index(): Promise<ReleaseIndex>;
@@ -81,9 +81,12 @@ export function sameStruct(a: EepromLayout, b: EepromLayout): boolean {
 
 const days = (date: string) => Date.parse(`${date}T00:00:00Z`) / 86_400_000;
 
-/** The candidate whose release date is nearest to `buildDate`; ties go to the newer release. */
+/**
+ * The candidate whose release date is nearest to `buildDate`; ties go to the newer release. A
+ * build without a date (`0.<hash>`) takes the newest release; the candidates share one struct.
+ */
 function nearest(cands: Candidate[], buildDate: string): Candidate {
-  const d = days(buildDate);
+  const d = isDateBuild(buildDate) ? days(buildDate) : Infinity;
   const dist = (c: Candidate) => (c.manifest.releaseDate ? Math.abs(days(c.manifest.releaseDate) - d) : Infinity);
   return [...cands].sort((a, b) => dist(a) - dist(b) || (b.manifest.releaseDate ?? '').localeCompare(a.manifest.releaseDate ?? ''))[0];
 }

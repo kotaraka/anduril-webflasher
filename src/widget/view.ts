@@ -7,7 +7,7 @@ import { display, key, lampWord, notice, statusLine, type DisplayData, type Stat
 import { html, type Raw } from '../ui/dom';
 import { ISP_NO_DEVICE_CAUSES, NO_DEVICE_CAUSES } from '../ui/advice';
 import { extractVersion } from '../lib/version';
-import type { SessionState } from '../core/session';
+import { NO_LAYOUT_WARNING, type ByteConfirmation, type Identified, type SessionState, type VersionCheck } from '../core/session';
 import { writeCheck, writeCheckText } from '../lib/write-check';
 
 export interface ViewInput {
@@ -18,6 +18,10 @@ export interface ViewInput {
   waitingForConnect: boolean;
   /** An operation runs (the confirmation waits for the user). */
   busy: boolean;
+  /** The document's host name (`location.hostname`); empty for a page without one (D4). */
+  host?: string;
+  /** False right after a confirmation appears: its keys are not yet pressable (a double click on the host's button must not confirm). */
+  armed?: boolean;
 }
 
 export const UNSUPPORTED_TEXT =
@@ -98,12 +102,18 @@ function step(v: ViewInput): Raw {
       return p.section === 'catalog'
         ? html`<h3>Identifying the build…</h3><p class="progress-text">Comparing the flash with the firmware catalog.</p>`
         : html`<h3>Reading the light…</h3>${progressBar(`reading ${p.section}`, p.progress.done, p.progress.total)}`;
-    case 'confirming':
+    case 'confirming': {
+      const host = pageName(v.host);
+      const keys = confirmKeys(v.armed !== false);
+      if (p.bytes) return byteConfirmation(p.bytes, p.version, host, backupHint(s, host), keys);
+      const n = `${p.changes.length} ${p.changes.length === 1 ? 'setting' : 'settings'}`;
       return html`<div class="confirm" role="group" aria-label="confirm the settings write">
-        <h3>Write ${p.changes.length} ${p.changes.length === 1 ? 'setting' : 'settings'} to the light?</h3>
+        <h3>${p.version ? `Write ${n} from ${host} to the light?` : `Write ${n} to the light?`}</h3>
+        ${p.version ? attribution(p.version, p.note ?? null, host) : ''}
         <ul class="changes">${p.changes.map((c) => html`<li><strong>${c.text.label}</strong> ${c.text.from} → ${c.text.to}</li>`)}</ul>
-        <p class="hint">The backup read before this write holds the settings it replaces.</p>
-        <p class="actions">${key('write', 'confirm-write', 'primary')}${key('cancel', 'confirm-cancel')}</p></div>`;
+        ${backupHint(s, host)}
+        ${keys}</div>`;
+    }
     case 'writing':
       return html`<h3>Writing settings…</h3>${progressBar('writing settings', p.progress.done, p.progress.total)}<p class="hint">Do not remove the adapter.</p>`;
     case 'verifying':
@@ -112,6 +122,10 @@ function step(v: ViewInput): Raw {
       return html`<div class="result bad"><h3>${lampWord('fault', p.code === 'verify' ? 'settings not verified' : 'connection lost')}</h3>
         <p class="hint">${s.backup ? 'Save the backup taken before the write: it holds the previous settings.' : 'Reconnect the light and try again.'}</p></div>`;
     case 'ready':
+      if (s.written !== null && s.writtenBytes) {
+        return html`<div class="result ok"><h3>${lampWord('ok', `${s.written} ${s.written === 1 ? 'byte' : 'bytes'} written and verified`)}</h3>
+          <p>The light starts with them after it is disconnected.</p></div>`;
+      }
       if (s.written !== null) {
         return html`<div class="result ok"><h3>${lampWord('ok', 'settings written and verified')}</h3>
           <p>${s.written} ${s.written === 1 ? 'change' : 'changes'}. The light starts with them after it is disconnected.</p></div>`;
@@ -122,10 +136,109 @@ function step(v: ViewInput): Raw {
   }
 }
 
+/** `0x00–0x0F, 0x22`: the offsets of the changed bytes as ranges (add-host-layout-write D4). */
+export function offsetRanges(offsets: number[]): string {
+  const h = (n: number) => `0x${n.toString(16).toUpperCase().padStart(2, '0')}`;
+  const out: string[] = [];
+  for (let i = 0; i < offsets.length;) {
+    let j = i;
+    while (j + 1 < offsets.length && offsets[j + 1] === offsets[j] + 1) j++;
+    out.push(i === j ? h(offsets[i]) : `${h(offsets[i])}–${h(offsets[j])}`);
+    i = j + 1;
+  }
+  return out.join(', ');
+}
+
+/** The page as the confirmations name it: its host name, or "this page" without one (D4). */
+function pageName(host: string | undefined): string {
+  return host?.trim() || 'this page';
+}
+
+/** The confirmation's keys; not pressable until armed. */
+function confirmKeys(armed: boolean): Raw {
+  return html`<p class="actions">${key('write', 'confirm-write', 'primary', !armed)}${key('cancel', 'confirm-cancel')}</p>`;
+}
+
+/**
+ * How the user gets back (add-host-layout-write review): the backup is only kept while the page is
+ * open unless saved as a ZIP or kept by the page; a factory reset gives the defaults, not their settings.
+ */
+function backupHint(s: SessionState, host: string): Raw {
+  if (s.zipSaved) return html`<p class="hint">Your current settings are in the backup ZIP you saved.</p>`;
+  if (s.keep?.kind === 'kept') return html`<p class="hint">${host} kept a backup of your current settings (${s.keep.word}). Press "save ZIP" to keep your own copy.</p>`;
+  return html`<p class="hint">Press "save ZIP" first to keep your current settings: the backup read before this write is kept only while this page is open. Without it, the only way back is a factory reset, which restores the firmware's defaults, not your settings.</p>`;
+}
+
+/** The version check when it did not match (`warn` mode): the light's side only; the page's is in the attribution. */
+function versionLine(v: VersionCheck): string {
+  return v.light
+    ? `Your light runs different firmware: ${v.light.model} ${v.light.build}.`
+    : 'Your light does not report its firmware version, so the flasher cannot tell whether these settings fit.';
+}
+
+/** Who supplied the image, the version line when it did not match, and the host's note (D4 lines 2, 3, 5). */
+function attribution(v: VersionCheck, note: string | null, host: string): Raw {
+  return html`<p>${host} says these settings are for firmware ${v.madeFor.model} ${v.madeFor.build}.</p>
+    ${v.outcome !== 'match' ? html`<p class="warn">${versionLine(v)}</p>` : ''}
+    ${note !== null ? html`<p class="hint">Note from ${host}:</p><blockquote class="note">${note}</blockquote>` : ''}`;
+}
+
+function catalogBuild(i: { model: string; name: string; release: string }): string {
+  return `${i.model} ${i.name}${i.release ? `, release ${i.release}` : ''}`;
+}
+
+/** How the light was identified (D4 line 4, neutral hint). */
+function identifiedHint(i: Identified): string {
+  switch (i.kind) {
+    case 'known':
+    case 'no-layout': return `Identified as ${catalogBuild(i)}.`;
+    case 'version-only': return `Identified only by its version string ${i.versionString}.`;
+    case 'no-version': return 'The firmware could not be identified: the light does not report its version.';
+  }
+}
+
+/**
+ * The layout line (D4 line 4): in `advise` a warning for a build the flasher has no layout for, or
+ * for failed checks; in `skip` none. Then the neutral identification hint, unless the failed
+ * checks' line already names the catalog build.
+ */
+function layoutLine(b: ByteConfirmation, host: string): Raw {
+  const i = b.identified;
+  const hint = html`<p class="hint">${identifiedHint(i)}</p>`;
+  if (b.layoutMode === 'skip' || !b.warnings.length) return hint;
+  if (b.warnings.length === 1 && b.warnings[0] === NO_LAYOUT_WARNING) {
+    return html`<p class="warn">The flasher does not know where this firmware keeps its settings, so it cannot check what ${host} changes. Write only if you trust ${host}.</p>${hint}`;
+  }
+  const known = i.kind === 'known';
+  const lead = known
+    ? `The flasher found problems with these settings for ${i.model} ${i.name}${i.release ? ` (release ${i.release})` : ''}:`
+    : 'The flasher could not check these settings:';
+  return html`<div class="warn"><p>${lead}</p><ul class="warnings">${b.warnings.map((w) => html`<li>${w}</li>`)}</ul>
+    <p>${known ? `Write only if ${host} told you to expect this.` : `Write only if you trust ${host}.`}</p></div>
+    ${known ? '' : hint}`;
+}
+
+/** The confirmation of a write without the flasher's layout (add-host-layout-write D4). */
+function byteConfirmation(b: ByteConfirmation, version: VersionCheck | undefined, host: string, backup: Raw, keys: Raw): Raw {
+  const n = b.bytes.length;
+  const v: VersionCheck = version ?? { outcome: 'match', madeFor: b.madeFor, light: null };
+  return html`<div class="confirm" role="group" aria-label="confirm the EEPROM write">
+    <h3>Write ${n} ${n === 1 ? 'byte' : 'bytes'} of settings from ${host} to the light?</h3>
+    <p>${host} says these settings are for firmware ${b.madeFor.model} ${b.madeFor.build}.</p>
+    ${v.outcome !== 'match' ? html`<p class="warn">${versionLine(v)}</p>` : ''}
+    ${layoutLine(b, host)}
+    ${b.note !== null
+      ? html`<p class="hint">Note from ${host}:</p><blockquote class="note">${b.note}</blockquote>`
+      : html`<p class="hint">${host} did not say what this changes.</p>`}
+    <p class="hint small">${n === 1 ? 'Byte' : 'Bytes'} at <span class="num">${offsetRanges(b.bytes.map((x) => x.offset))}</span></p>
+    ${backup}
+    ${keys}</div>`;
+}
+
 /** After reading: whether the build is known, and how (add-defaults-match D6, D7). */
 function readHint(s: SessionState): Raw {
   const m = s.match;
-  if (m?.kind !== 'matched') return html`<p class="hint">The light is read (its build is not in the catalog with a settings layout).</p>`;
+  if (m?.kind !== 'matched') return html`<p class="hint">The light is read. The flasher does not know where this firmware keeps its settings.</p>`;
   if (m.evidence === 'identical') return html`<p class="hint">The light is read.</p>`;
   const which = html`matched by default values, not by an identical build: ${m.entry.modelNumber} ${m.entry.name} from release ${m.manifest.tag}`;
   const fits = writeCheck(m.layout, s.eeprom ?? s.backup!.sections.eeprom.data, m.evidence);

@@ -2,7 +2,7 @@
  * Front-panel parts: keys and the display readout. Pure string templates,
  * tested in tests/panel.test.ts.
  */
-import { blinkDate, blinkReadout } from './blink';
+import { blinkBuild, blinkReadout } from './blink';
 import { html, type Raw } from './dom';
 
 export type KeyKind = 'primary' | 'danger' | 'plain';
@@ -65,7 +65,7 @@ export function display(d: DisplayData | null, reading = 'no device'): Raw {
     <div class="display-blinks">
       <p class="display-caption">model</p>
       ${d.modelNumber ? blinkReadout(d.modelNumber) : html`<span class="display-model-none" aria-hidden="true">----</span><span class="visually-hidden">model not read yet</span>`}
-      ${d.buildDate ? html`<p class="display-caption">build</p>${blinkDate(d.buildDate)}` : ''}
+      ${d.buildDate ? html`<p class="display-caption">build</p>${blinkBuild(d.buildDate)}` : ''}
     </div>
     <dl class="readout">
       ${d.chipName ? html`<dt>name</dt><dd>${d.chipName}</dd>` : ''}
@@ -74,7 +74,7 @@ export function display(d: DisplayData | null, reading = 'no device'): Raw {
       <dt>signature</dt><dd>${d.signature}</dd>
       ${d.serial !== undefined ? html`<dt>serial</dt><dd class="serial">${d.serial ? formatSerialGroups(d.serial) : 'not identified'}</dd>` : ''}
       ${d.flashBytes ? html`<dt>flash</dt><dd>${formatBytes(d.flashBytes)}</dd>` : ''}
-      ${d.buildDate ? html`<dt>build</dt><dd>${d.buildStatus ? buildStatusWord(d.buildStatus.lamp, d.buildStatus.word) : d.buildDate}${d.devSuffix ? html` <span class="tag">development build ${d.devSuffix}</span>` : ''}</dd>` : ''}
+      ${d.buildDate ? html`<dt>build</dt><dd class="build">${d.buildStatus ? buildStatusWord(d.buildStatus.lamp, d.buildStatus.word) : d.buildDate}${d.devSuffix ? html` <span class="tag">development build ${d.devSuffix}</span>` : ''}</dd>` : ''}
     </dl></div>`;
 }
 

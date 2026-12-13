@@ -120,17 +120,27 @@
 .status-keys { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .status-keys button { min-height: 2.25rem; padding: 0.3rem 0.85rem; }
 
-/* Notices and the confirmation */
+/* Notices and the confirmation. Three levels, kept apart: neutral (the confirmation, info notices: housing ink),
+   warning (a caution line inside the confirmation), error (refusals and faults: the fault red). */
 .notice { padding: 0.6rem 0.8rem; margin-top: 1rem; }
 .notice.info { border: 1px solid var(--frame); }
 .notice.fault { display: flex; align-items: flex-start; gap: 0.7rem; border: 2px solid var(--lamp-fault); }
 .notice.fault .lamp { margin-top: 0.3rem; }
 .notice.fault p { margin: 0; }
 .notice-word { color: var(--fault-ink); margin-right: 0.3rem; }
-.confirm { border: 2px solid var(--lamp-fault); padding: 0.75rem 0.9rem; margin-top: 0.75rem; }
+.confirm { border: 2px solid var(--housing-ink); padding: 0.75rem 0.9rem; margin-top: 0.75rem; }
 .confirm h3 { margin-top: 0; }
 .changes { margin: 0.25rem 0 0; padding-left: 1.1rem; }
 .changes .was { color: var(--housing-muted); }
+/* add-host-layout-write: what the flasher did not check, and the page's own words */
+.confirm .warn { border-left: 4px solid var(--caution-line); padding-left: 0.6rem; font-weight: 560; }
+.confirm div.warn p { margin: 0; }
+.confirm .warnings { margin: 0.2rem 0 0.75em; padding-left: 1.1rem; font-weight: 400; }
+.confirm .small { font-size: 0.8125rem; }
+.confirm .note {
+  margin: 0 0 0.75em; padding: 0.4rem 0.6rem; border: 1px solid var(--frame); background: var(--housing);
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
 
 .tag { display: inline-block; font-size: 0.8125rem; font-weight: 600; padding: 0 0.4rem; border: 1px solid currentColor; }
 
@@ -160,6 +170,8 @@
 .readout { margin: 0; display: grid; grid-template-columns: auto auto; gap: 0.1rem 0.9rem; font-size: 0.9375rem; align-content: start; }
 .readout dt { color: var(--display-muted); }
 .readout dd { margin: 0; font-weight: 560; letter-spacing: 0.02em; }
+/* A long build status ("commit …, age unknown · … available") wraps instead of narrowing the blinks. */
+.readout dd.build { max-width: 17rem; }
 .display .tag { color: var(--display-muted); }
 .display-vendor { color: var(--display-muted); font-weight: 400; }
 .display-model-none { font-size: 3.25rem; font-stretch: 75%; color: var(--display-muted); line-height: 1; letter-spacing: 0.2em; }
@@ -177,6 +189,9 @@
 .blink.small .blink-digit { gap: 0.2rem; }
 .blink-group { display: inline-flex; gap: 0.3rem; }
 .blink-sep { font-size: 1.25rem; line-height: 1; color: var(--display-muted); }
+/* A buzz (a-f of a commit build): a zigzag in the dots' colour, as wide as a digit's cell. */
+.blink-group.hash { flex-wrap: wrap; }
+.buzz { width: var(--cell); height: calc(2 * var(--dot)); fill: none; stroke: var(--lamp-active); stroke-width: 1.5px; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
 .display .lamp-word { gap: 0.4rem; }
 
 @container (max-width: 34rem) {

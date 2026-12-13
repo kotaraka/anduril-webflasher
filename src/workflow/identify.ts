@@ -1,9 +1,12 @@
 import { isBrowserFlashable, type ManifestEntry, type ReleaseManifest } from '../lib/manifest';
-import type { VersionInfo, VersionResult } from '../lib/version';
+import { isDateBuild, type VersionInfo, type VersionResult } from '../lib/version';
 
 export type Identification =
-  /** Model found in the release with a matching MCU. */
-  | { kind: 'identified'; version: VersionInfo; entry: ManifestEntry; status: 'update' | 'up-to-date' }
+  /**
+   * Model found in the release with a matching MCU. `age-unknown`: a build without a date
+   * (`0.<hash>`) cannot be compared with the release date.
+   */
+  | { kind: 'identified'; version: VersionInfo; entry: ManifestEntry; status: 'update' | 'up-to-date' | 'age-unknown' }
   /** Model found in the release, but the entry is not offered for browser flashing (e.g. not verified). */
   | { kind: 'not-flashable'; version: VersionInfo; entry: ManifestEntry }
   /** Model number has no hex in the selected release. */
@@ -32,7 +35,7 @@ export function identify(detectedMcu: string, version: VersionResult, manifest: 
   if (!isBrowserFlashable(entry)) return { kind: 'not-flashable', version: v, entry };
 
   const rel = manifest.releaseDate;
-  const status = rel !== null && v.buildDate < rel ? 'update' : 'up-to-date';
+  const status = !isDateBuild(v.buildDate) ? 'age-unknown' : rel !== null && v.buildDate < rel ? 'update' : 'up-to-date';
   return { kind: 'identified', version: v, entry, status };
 }
 

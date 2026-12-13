@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { flashEquals, matchBuild, type CatalogSource } from '../src/lib/build-match';
-import type { EepromLayout, ManifestEntry, ReleaseManifest } from '../src/lib/manifest';
+import type { EepromLayout, ManifestEntry, ReleaseIndex, ReleaseManifest } from '../src/lib/manifest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { parseIntelHex } from '../src/lib/ihex';
+import { fixture } from './helpers';
 
 const LAYOUT = { schema: 1, eepStart: 0, marker: 0xa5, size: 1, fields: [], defaults: '00', build: { commit: 'x', toolchain: 'y' } } as EepromLayout;
 
@@ -148,6 +152,15 @@ describe('matchBuild by defaults (add-defaults-match 4.2)', () => {
     expect(tie).toMatchObject({ manifest: { tag: 'r2026-09-12' } });
   });
 
+  it('matches a build without release tags (MODEL.0.<hash>) by defaults, newest release first', async () => {
+    const bytes = [...new TextEncoder().encode('xx0461.0.7b19a51\0'), 0x11, ...D, 0x22, ...Array(16).fill(0xff)];
+    const a = dated('r-old', '2026-02-26', [{ ...lume('0461.2026-02-26', 'attiny1616'), modelNumber: '0461' }]);
+    const b = dated('loneoceans', '2026-10-22', [{ ...lume('0461.2026-10-22', 'attiny1616'), modelNumber: '0461' }]);
+    const layouts = { 'r-old/layouts/lume.json': layoutWith(D), 'loneoceans/layouts/lume.json': layoutWith(D) };
+    const r = await matchBuild({ flash: Uint8Array.from(bytes), versionString: '0461.0.7b19a51', mcu: 'attiny1616' }, catalog([], [a, b], layouts).src);
+    expect(r).toMatchObject({ kind: 'matched', evidence: 'defaults', manifest: { tag: 'loneoceans' } });
+  });
+
   it('is ambiguous when the found layouts disagree', async () => {
     const D2 = [...D.slice(0, 19), 0x55];
     const flash = Uint8Array.from([...vendorFlash(D), 0x33, ...D2, 0x33]);
@@ -179,5 +192,26 @@ describe('matchBuild by defaults (add-defaults-match 4.2)', () => {
     const m = dated('r1', '2025-07-07', [entry('c', '0281.2025-07-07')]);
     const { src } = catalog([m], [], {}, { 'r1/c': [1, 2, 3, 4] });
     expect(await matchBuild({ flash: FLASH, versionString: '0281.2025-07-07', mcu: 'avr32dd20' }, src)).toMatchObject({ kind: 'unknown', reason: 'no-layout', entry: { name: 'c' } });
+  });
+});
+
+describe('matchBuild: loneoceans Lume X1 build (add-commit-version-string 3.3)', () => {
+  const ROOT = join(import.meta.dirname, '..', 'public');
+  const json = <T>(p: string) => JSON.parse(readFileSync(join(ROOT, p), 'utf8')) as T;
+  const real: CatalogSource = {
+    index: async () => json<ReleaseIndex>('releases.json'),
+    layoutIndex: async () => json<ReleaseIndex>('layout-releases.json'),
+    manifest: async (p) => json<ReleaseManifest>(p),
+    hexImage: async (e, m) => parseIntelHex(readFileSync(join(ROOT, 'releases', m.tag, 'hex', e.file), 'utf8')).data,
+    layout: async (m, p) => json<EepromLayout>(`releases/${m.tag}/${p}`),
+  };
+
+  it('finds no identical hex and no layout by defaults in the catalog up to r2026-12-11', async () => {
+    const flash = new Uint8Array(16384).fill(0xff);
+    flash.set(parseIntelHex(fixture('loneoceans', 'anduril.fireflies-lume-x1-40w-2026-02-18.hex')).data);
+    // Observed 2026-12-13: the 65 default bytes of the fireflies-lume-x1-attiny1616 layout
+    // (r2026-09-12, r2026-10-26, r2026-12-11) do not occur in loneoceans' build; at most their first
+    // 3 bytes do. His fork's defaults differ from upstream's, so the build counts as unknown.
+    expect(await matchBuild({ flash, versionString: '0461.0.7b19a51', mcu: 'attiny1616' }, real)).toEqual({ kind: 'unknown', reason: 'no-match' });
   });
 });

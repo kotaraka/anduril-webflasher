@@ -3,10 +3,10 @@
  * or bytes from EEPROM address 0, covering the settings block, with the marker, every value in
  * its field's range for the light's build. Bytes after the block are ignored. Pure.
  */
-import { parseIntelHex } from './ihex';
+import { parseIntelHex, parseIntelHexBytes } from './ihex';
 import type { EepromLayout } from './manifest';
-import { elementLabel, valuesOf, type Values } from './settings';
-import { validate } from './settings-model';
+import { valuesOf, type Values } from './settings';
+import { elementInfo, validate } from './settings-model';
 
 export type ImageCheck =
   | { ok: true; values: Values }
@@ -46,8 +46,39 @@ export function checkImage(layout: EepromLayout, image: string | Uint8Array, cur
   layout.fields.forEach((f, fi) => {
     for (let i = 0; i < f.count; i++) {
       const v = validate(layout, f, i, String(values[fi][i]), current?.[fi]?.[i]);
-      if ('error' in v) problems.push(`${elementLabel(f, i)} = ${values[fi][i]} is out of range (${v.error})`);
+      // The setting's readable name (the field name when the build's facts do not give one).
+      if ('error' in v) problems.push(`${elementInfo(layout, f, i).label} = ${values[fi][i]} is out of range (${v.error})`);
     }
   });
   return problems.length ? { ok: false, problems } : { ok: true, values };
+}
+
+export type RawImage =
+  | { ok: true; bytes: Map<number, number> }
+  | { ok: false; problems: string[] };
+
+/**
+ * An image the host answers for (add-host-layout-write D3): Intel HEX text or bytes from EEPROM
+ * address 0, as a sparse map of offset to byte, not interpreted. Bytes the image does not cover
+ * are not in the map (they keep the light's values). Every byte must lie within the EEPROM.
+ */
+export function readRawImage(input: string | Uint8Array, eepromSize: number): RawImage {
+  let bytes: Map<number, number>;
+  if (input instanceof Uint8Array) {
+    bytes = new Map([...input].map((b, i) => [i, b] as [number, number]));
+  } else if (typeof input === 'string') {
+    try {
+      bytes = parseIntelHexBytes(input);
+    } catch (e) {
+      return { ok: false, problems: [`not a usable image: ${(e as Error).message}`] };
+    }
+  } else {
+    return { ok: false, problems: ['not a usable image: neither Intel HEX text nor bytes'] };
+  }
+  let end = 0;
+  for (const a of bytes.keys()) end = Math.max(end, a + 1);
+  if (end > eepromSize) {
+    return { ok: false, problems: [`the image reaches EEPROM address ${end - 1} (${end} bytes); the light's EEPROM has ${eepromSize} bytes`] };
+  }
+  return { ok: true, bytes };
 }

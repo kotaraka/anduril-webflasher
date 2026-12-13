@@ -6,9 +6,10 @@
  */
 import {
   AndurilLightError, Session, type AdapterHint, type BackupHandover, type ReadOptions, type ReadResult, type SessionState,
-  type WriteOptions, type WriteResult,
+  type WriteEepromOptions, type WriteEepromResult, type WriteOptions, type WriteResult,
 } from '../core/session';
 import { catalogSource } from '../lib/catalog-source';
+import { devCatalog } from '../dev-catalog';
 import type { CatalogSource } from '../lib/build-match';
 import { grantedAdapters, openAdapter, singleGranted, type AdapterEnv } from '../workflow/adapter';
 import type { Programmer } from '../workflow/programmer';
@@ -25,6 +26,9 @@ export const testHooks: {
   makeUpdi?: (port: SerialPort) => Programmer;
   makeUsbasp?: (device: UsbDeviceLike) => Programmer;
   trusted?: (e: Event) => boolean;
+  hostname?: () => string;
+  /** Overrides CONFIRM_ARM_MS. */
+  armMs?: number;
 } | null = import.meta.env.MODE === 'test' ? {} : null;
 
 /** The catalog base: the site the module was loaded from (`widget/v1/anduril-light.js` -> site root). */
@@ -33,6 +37,12 @@ export function defaultCatalogBase(moduleUrl: string): string {
 }
 
 type Choice = 'updi' | 'usbasp';
+
+/**
+ * A confirmation's write key is pressable this long after it appears (add-host-layout-write
+ * review): a double click on a host button where the key will appear must not confirm.
+ */
+const CONFIRM_ARM_MS = 700;
 
 interface NavigatorLike {
   serial?: AdapterEnv['serial'];
@@ -95,6 +105,15 @@ export class AndurilLightElement extends HTMLElement {
     return this.start(opts?.adapter, () => this.session.write(opts));
   }
 
+  /**
+   * Write an EEPROM image whose layout the page answers for (add-host-layout-write): checked by the
+   * flasher where it knows the light's layout, written as changed bytes otherwise, after the user
+   * confirms here.
+   */
+  writeEeprom(opts: WriteEepromOptions): Promise<WriteEepromResult> {
+    return this.start(opts?.adapter, () => this.session.writeEeprom(opts));
+  }
+
   /** Called with each new backup and awaited before the confirmation; its result is the keep lamp's word (D10). */
   get keepBackup(): Session['keepBackup'] {
     return this.session.keepBackup;
@@ -118,7 +137,10 @@ export class AndurilLightElement extends HTMLElement {
   private catalog(): CatalogSource {
     const base = this.base();
     if (!this.catalogSrc || this.catalogBase !== base) {
-      this.catalogSrc = catalogSource(base);
+      // Development only: `?catalog=nolayout|nomatch|offline` (src/dev-catalog.ts); removed from every build.
+      this.catalogSrc = import.meta.env.DEV && import.meta.env.MODE !== 'test'
+        ? devCatalog(catalogSource(base), location.search)
+        : catalogSource(base);
       this.catalogBase = base;
     }
     return this.catalogSrc;
@@ -234,7 +256,7 @@ export class AndurilLightElement extends HTMLElement {
         return;
       case 'confirm-write':
         // D9: only the user's own press writes; a click dispatched by a script does nothing.
-        if (this.isTrusted(e)) this.session.confirm();
+        if (this.isTrusted(e) && this.armed) this.session.confirm();
         return;
       case 'confirm-cancel':
         this.session.cancel();
@@ -268,7 +290,16 @@ export class AndurilLightElement extends HTMLElement {
     this.styleEl.textContent = css;
   }
 
+  /** The confirmation on screen can be confirmed (CONFIRM_ARM_MS after it appeared). */
+  private armed = true;
+  private armTimer: ReturnType<typeof setTimeout> | null = null;
+
   private onState(s: SessionState): void {
+    if (s.phase.name === 'confirming' && this.lastPhase !== 'confirming') this.arm();
+    else if (s.phase.name !== 'confirming' && this.armTimer) {
+      clearTimeout(this.armTimer);
+      this.armTimer = null;
+    }
     this.render();
     const p = s.phase;
     const progress = 'progress' in p ? p.progress : null;
@@ -286,9 +317,22 @@ export class AndurilLightElement extends HTMLElement {
     }));
   }
 
+  private arm(): void {
+    const ms = testHooks?.armMs ?? CONFIRM_ARM_MS;
+    if (this.armTimer) clearTimeout(this.armTimer);
+    this.armed = ms <= 0;
+    this.armTimer = ms <= 0 ? null : setTimeout(() => {
+      this.armTimer = null;
+      this.armed = true;
+      this.render();
+    }, ms);
+  }
+
   private render(): void {
     const html = view({
-      state: this.session.state, apis: this.apis(), waitingForConnect: !!this.waiting, busy: this.session.busy,
+      state: this.session.state, apis: this.apis(), waitingForConnect: !!this.waiting, busy: this.session.busy, armed: this.armed,
+      // The page is named by the host name the browser supplies, which the host cannot choose (add-host-layout-write D4).
+      host: testHooks?.hostname ? testHooks.hostname() : location.hostname,
     }).html;
     this.shadow.innerHTML = html;
     if (this.styleEl) this.shadow.prepend(this.styleEl);
