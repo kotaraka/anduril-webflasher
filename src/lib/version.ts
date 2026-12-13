@@ -2,7 +2,8 @@
  * Anduril version-string extraction (design D5).
  *
  * Anduril stores `MODEL_NUMBER "." VERSION_NUMBER` as a plain ASCII PROGMEM string,
- * e.g. `0453.2026-10-26`, or `0452.2025-07-07+158#1` for development builds.
+ * e.g. `0453.2026-10-26`, or for development builds with `+N`, `#N` or both:
+ * `0452.2025-07-07+158#1`, `0461.2023-12-03+158`.
  *
  * Upstream's `bin/build.sh` encodes the hex letters a-f of a model number as the
  * ASCII characters that follow `9` (`sed 'y/abcdefABCDEF/:;<=>?:;<=>?/'`), so the
@@ -30,7 +31,7 @@ export interface VersionInfo {
   buildDate: string;
   /** Git commit of a build without release tags (`0461.0.7b19a51` -> `7b19a51`). */
   commit?: string;
-  /** Development suffix such as `+158#1`, if present. */
+  /** Development suffix `+N`, `#N` or `+N#N` (such as `+158#1`), if present. */
   devSuffix?: string;
   isDevBuild: boolean;
   /** Found in the legacy `<YYYYMMDD><model>` form. */
@@ -45,8 +46,13 @@ export type VersionResult =
   | { status: 'ambiguous'; candidates: VersionInfo[] };
 
 const MODEL_CHARS = '0-9a-z:;<=>?';
+/**
+ * Development suffix as `bin/version-string.sh` appends it: `+N` (commits since the tag) and
+ * `#N` (dirty tree), each optional. A digit right after it would mean the suffix was cut.
+ */
+const DEV_SUFFIX = '((?:\\+\\d+)?(?:#\\d+)?)(?!\\d)';
 const VERSION_RE = new RegExp(
-  `(?<![${MODEL_CHARS}])([0-9][${MODEL_CHARS}]{3,7})\\.(\\d{4}-\\d{2}-\\d{2})(\\+\\d+#\\d+)?`,
+  `(?<![${MODEL_CHARS}])([0-9][${MODEL_CHARS}]{3,7})\\.(\\d{4}-\\d{2}-\\d{2})${DEV_SUFFIX}`,
   'g',
 );
 
@@ -101,7 +107,7 @@ export function extractVersion(flash: Uint8Array, isKnownModel?: (modelNumber: s
       raw,
       modelNumber: decodeModelNumber(m[1]),
       buildDate: m[2],
-      isDevBuild: m[3] !== undefined,
+      isDevBuild: m[3] !== '',
     };
     if (m[3]) info.devSuffix = m[3];
     seen.set(raw, info);
@@ -137,7 +143,7 @@ export function releaseDate(tag: string): string | null {
  * (`202112130113`). Null for anything else (add-defaults-match D4).
  */
 export function parseVersionString(raw: string): { modelNumber: string; buildDate: string } | null {
-  const dotted = new RegExp(`^([0-9][${MODEL_CHARS}]{3,7})\\.(\\d{4}-\\d{2}-\\d{2})(\\+\\d+#\\d+)?$`).exec(raw);
+  const dotted = new RegExp(`^([0-9][${MODEL_CHARS}]{3,7})\\.(\\d{4}-\\d{2}-\\d{2})${DEV_SUFFIX}$`).exec(raw);
   if (dotted) return { modelNumber: decodeModelNumber(dotted[1]), buildDate: dotted[2] };
   const commit = new RegExp(`^([0-9][${MODEL_CHARS}]{3,7})\\.0\\.([0-9a-f]{7,40})$`).exec(raw);
   if (commit) return { modelNumber: decodeModelNumber(commit[1]), buildDate: `0.${commit[2]}` };
