@@ -518,6 +518,8 @@ details.sums summary { font-size: 0.9375rem; }
 .readout { margin: 0; display: grid; grid-template-columns: auto auto; gap: 0.1rem 0.9rem; font-size: 0.9375rem; align-content: start; }
 .readout dt { color: var(--display-muted); }
 .readout dd { margin: 0; font-weight: 560; letter-spacing: 0.02em; }
+/* A long build status ("commit …, age unknown · … available") wraps instead of narrowing the blinks. */
+.readout dd.build { max-width: 17rem; }
 .display .tag { color: var(--display-muted); }
 .display-vendor { color: var(--display-muted); font-weight: 400; }
 .chip-vendor { color: var(--housing-muted); font-weight: 400; }
@@ -539,6 +541,9 @@ details.sums summary { font-size: 0.9375rem; }
 .blink.small .blink-digit { gap: 0.2rem; }
 .blink-group { display: inline-flex; gap: 0.3rem; }
 .blink-sep { font-size: 1.25rem; line-height: 1; color: var(--display-muted); }
+/* A buzz (a-f of a commit build): a zigzag in the dots' colour, as wide as a digit's cell. */
+.blink-group.hash { flex-wrap: wrap; }
+.buzz { width: var(--cell); height: calc(2 * var(--dot)); fill: none; stroke: var(--lamp-active); stroke-width: 1.5px; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
 .display .lamp-word { gap: 0.4rem; }
 /* "update available": an amber up arrow, distinct from lamps and blink dots. */
 .up-arrow { width: 0.75rem; height: 0.65rem; background: var(--lamp-active); clip-path: polygon(50% 0, 100% 100%, 0 100%); flex: none; }
