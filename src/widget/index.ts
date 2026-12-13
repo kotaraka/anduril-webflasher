@@ -5,7 +5,8 @@
 import { AndurilLightElement } from './element';
 
 export { AndurilLightElement };
-export { AndurilLightError, ERROR_CODES, type ErrorCode, type ReadResult, type WriteResult, type BackupHandover } from '../core/session';
+export { AndurilLightError, ERROR_CODES, type ErrorCode, type ReadResult, type WriteResult, type BackupHandover,
+  type WriteEepromOptions, type WriteEepromResult, type LayoutMode } from '../core/session';
 
 if (typeof customElements !== 'undefined' && !customElements.get('anduril-light')) {
   customElements.define('anduril-light', AndurilLightElement);

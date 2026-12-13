@@ -43,7 +43,10 @@ const persistence = storagePersistence();
 // export carries them and its import replaces them (D7).
 const favourites = new FavouritesHub(IdbFavouritesStore.open(indexedDB, persistence));
 const library = new LibraryStore(IdbLibrary.open(), favourites);
-const catalogSrc = catalogSource(PAGE_BASE);
+// Development only: `?catalog=nolayout|nomatch|offline` makes lights unknown to the build match (src/dev-catalog.ts).
+const catalogSrc = import.meta.env.DEV
+  ? (await import('./dev-catalog')).devCatalog(catalogSource(PAGE_BASE), location.search)
+  : catalogSource(PAGE_BASE);
 const wf = new Workflow({
   programmer: fake ?? ((choice) => openAdapter(choice ?? 'auto', adapters)),
   loadHex: catalogSrc.hexImage,

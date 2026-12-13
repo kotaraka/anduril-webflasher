@@ -92,3 +92,25 @@ Results of tests on real lights (tasks 1.1–1.3, 6.2, 7.x, 8.x, 9.2 of
 - light-changed:      `read()` on the D4v2 FET+1, `write()` started, clip moved to the D4v2 boost before
                       pressing write: `light-changed`, nothing written.
 - Not reported:       Stellar X4; model and build of the D4v2 boost.
+
+### 2026-12-13 – `writeEeprom()` on hardware (add-host-layout-write task 5.1): Stellar X4 (attiny1616, UPDI)
+- Tool:               dev server (claude/main, uncommitted add-host-layout-write), `examples/widget.html`,
+                      "write with writeEeprom()"; images from `npm run mock-eeprom` on the light's backup
+                      (`ramp_ceils[0]` 130 → 120 at 0x06), procedure in `docs/testing-writeeeprom.md`.
+- Light:              0461 2026-12-11 fireflies-lume-x1-attiny1616, 1E 94 21;
+                      the catalog has its layout, `?catalog=nolayout` made it unknown.
+- Unknown, strict, madeFor 0461/2026-10-26: refused, `mismatch` "…the light runs 0461 2026-12-11 (the build
+                      differs). Nothing was written. …", no confirmation.
+- Unknown, warn, advise, same madeFor: confirmation "Write 1 byte of settings from localhost to the light?"
+                      with the version line, the "does not know where this firmware keeps its settings" warning,
+                      "Identified as …", the no-note line, "Byte at 0x06" and the save-ZIP hint.
+- Unknown, enforce:   refused, `unknown-build` "…(layout mode enforce). Nothing was written."
+- Known, skip:        confirmation with "Identified as 0461 fireflies-lume-x1-attiny1616, release r2026-12-11.",
+                      no layout line, no warning, the host's note as text.
+- 04-unchanged.hex:   "The image holds the bytes the light has already. Nothing was written."
+- Not done:           the writes themselves (the maintainer cancelled at each confirmation; byte writes and
+                      verification on UPDI and ISP lights were covered by add-embeddable-widget 5.1 with `write()`);
+                      the ISP light (maintainer: the USBasp is only another protocol under the same write path).
+- UI finding:         every confirmation had the fault-red frame, so a `skip` confirmation read as an error.
+                      Changed: the confirmation has a neutral frame (housing ink); warnings keep the caution line,
+                      red is for refusals and faults only.

@@ -49,7 +49,8 @@ export function toIntelHex(data: Uint8Array, baseAddress = 0, bytesPerRecord = 1
   return lines.join('\n') + '\n';
 }
 
-export function parseIntelHex(text: string): HexImage {
+/** The data bytes of an Intel HEX file by address, as written (no gap filling). */
+export function parseIntelHexBytes(text: string): Map<number, number> {
   const bytes = new Map<number, number>();
   let upper = 0;
   let sawEof = false;
@@ -85,6 +86,11 @@ export function parseIntelHex(text: string): HexImage {
     // 0x03 / 0x05 (start address) carry no data.
   }
   if (!sawEof) throw new Error('Intel HEX file has no end-of-file record');
+  return bytes;
+}
+
+export function parseIntelHex(text: string): HexImage {
+  const bytes = parseIntelHexBytes(text);
   if (bytes.size === 0) return { address: 0, data: new Uint8Array(0) };
   let min = Infinity;
   let max = -Infinity;

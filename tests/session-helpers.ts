@@ -8,6 +8,9 @@ import { defaultsOf } from '../src/lib/settings';
 import { MEMORY_MAPS } from '../src/workflow/memory-map';
 import { FakeProgrammer, type FakeOptions } from '../src/workflow/fake-programmer';
 import type { Mcu } from '../src/lib/mcu';
+import { vi } from 'vitest';
+import { Session, type AndurilLightError, type BackupHandover, type SessionDeps, type SessionState } from '../src/core/session';
+import type { Programmer } from '../src/workflow/programmer';
 
 const ROOT = join(__dirname, '..', 'public');
 const json = <T>(p: string) => JSON.parse(readFileSync(join(ROOT, p), 'utf8')) as T;
@@ -52,3 +55,41 @@ export function backupReads(fake: FakeProgrammer): number {
   const first = fake.protocol === 'isp' ? 'read 0 256' : `read ${MEMORY_MAPS[fake.mcu].regions.flash.address.toString(16)} 256`;
   return fake.log.filter((l) => l === first).length;
 }
+
+/** A session over fakes handed out in order, with the backups it handed over. */
+export function session(lights: Programmer[], deps: Partial<SessionDeps> = {}) {
+  const open = vi.fn(async () => {
+    const p = lights.shift();
+    if (!p) throw Object.assign(new Error('no port'), { name: 'NotFoundError' });
+    return p;
+  });
+  const s = new Session({ open, catalog, now: () => new Date(2026, 11, 11, 12, 0, 0), ...deps });
+  const handed: BackupHandover[] = [];
+  s.onBackup((h) => handed.push(h));
+  const phases: string[] = [];
+  s.subscribe((st) => { if (phases.at(-1) !== st.phase.name) phases.push(st.phase.name); });
+  return { s, open, handed, phases };
+}
+
+/** Resolves once the session waits for the user's confirmation. */
+export const confirming = (s: Session) => new Promise<Extract<SessionState['phase'], { name: 'confirming' }>>((resolve) => {
+  const stop = s.subscribe((st) => { if (st.phase.name === 'confirming') { queueMicrotask(() => stop()); resolve(st.phase); } });
+});
+
+export const rejection = async (p: Promise<unknown>) => {
+  try { await p; } catch (e) { return e as AndurilLightError; }
+  throw new Error('expected a rejection');
+};
+
+/** The catalog with `fail` reachable parts broken. */
+export function brokenCatalog(fail: (what: 'index' | 'manifest' | 'hex' | 'layout') => boolean): CatalogSource {
+  const down = () => Promise.reject(new Error('HTTP 503'));
+  return {
+    index: () => (fail('index') ? down() : catalog.index()),
+    layoutIndex: () => (fail('index') ? down() : catalog.layoutIndex()),
+    manifest: (p) => (fail('manifest') ? down() : catalog.manifest(p)),
+    hexImage: (e, m) => (fail('hex') ? down() : catalog.hexImage(e, m)),
+    layout: (m, p) => (fail('layout') ? down() : catalog.layout(m, p)),
+  };
+}
+

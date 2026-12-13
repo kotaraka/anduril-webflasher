@@ -1,13 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { AndurilLightError, ERROR_CODES, Session, type BackupHandover, type SessionDeps, type SessionState } from '../src/core/session';
+import { AndurilLightError, ERROR_CODES } from '../src/core/session';
 import { FakeProgrammer } from '../src/workflow/fake-programmer';
-import type { Programmer } from '../src/workflow/programmer';
 import type { CatalogSource } from '../src/lib/build-match';
 import { toIntelHex } from '../src/lib/ihex';
 import { readBackupZip } from '../src/lib/backup';
-import { backupReads, catalog, eepromOf, hexOf, layoutOf, lightOf } from './session-helpers';
+import { backupReads, brokenCatalog, catalog, confirming, eepromOf, hexOf, layoutOf, lightOf, rejection, session } from './session-helpers';
 import { unmatchedFlash, vendorFlash } from './helpers';
 
 const NEW = 'r2026-10-26';
@@ -15,31 +14,6 @@ const OLD = 'r2026-09-12';
 const LUME = layoutOf(NEW, 'hank-lume-x1');           // 0281, avr32dd20
 const LUME_0461 = layoutOf(NEW, 'fireflies-lume-x1-attiny1616');
 const off = (l = LUME, name = 'ramp_ceils') => 1 + l.fields.find((f) => f.name === name)!.offset;
-
-/** A session over fakes handed out in order, with the backups it handed over. */
-function session(lights: Programmer[], deps: Partial<SessionDeps> = {}) {
-  const open = vi.fn(async () => {
-    const p = lights.shift();
-    if (!p) throw Object.assign(new Error('no port'), { name: 'NotFoundError' });
-    return p;
-  });
-  const s = new Session({ open, catalog, now: () => new Date(2026, 11, 11, 12, 0, 0), ...deps });
-  const handed: BackupHandover[] = [];
-  s.onBackup((h) => handed.push(h));
-  const phases: string[] = [];
-  s.subscribe((st) => { if (phases.at(-1) !== st.phase.name) phases.push(st.phase.name); });
-  return { s, open, handed, phases };
-}
-
-/** Resolves once the session waits for the user's confirmation. */
-const confirming = (s: Session) => new Promise<Extract<SessionState['phase'], { name: 'confirming' }>>((resolve) => {
-  const stop = s.subscribe((st) => { if (st.phase.name === 'confirming') { queueMicrotask(() => stop()); resolve(st.phase); } });
-});
-
-const rejection = async (p: Promise<unknown>) => {
-  try { await p; } catch (e) { return e as AndurilLightError; }
-  throw new Error('expected a rejection');
-};
 
 /** The light's EEPROM with one change in the struct: an image a host would send. */
 function imageOf(fake: FakeProgrammer, tweak: (e: Uint8Array) => void): Uint8Array {
@@ -66,7 +40,7 @@ describe('core session: states and busy (add-embeddable-widget 2.1)', () => {
   });
 
   it('has only the listed error codes', () => {
-    expect([...ERROR_CODES].sort()).toEqual(['busy', 'cancelled', 'connection', 'invalid-image', 'locked', 'mismatch', 'no-adapter', 'no-light', 'unknown-build', 'unsupported-browser', 'verify', 'light-changed', 'catalog'].sort());
+    expect([...ERROR_CODES].sort()).toEqual(['busy', 'cancelled', 'connection', 'invalid-image', 'locked', 'mismatch', 'no-adapter', 'no-light', 'unknown-build', 'unsupported-browser', 'verify', 'light-changed', 'catalog', 'invalid-options'].sort());
   });
 
   it('src/core imports nothing from src/ui or the browser stores', () => {
@@ -348,7 +322,7 @@ describe('core session: write (2.5)', () => {
     expect(e1.message).toMatch(/no settings marker/);
     const e2 = await rejection(s.write({ eeprom: imageOf(fake, (x) => { x[off()] = 0; }), madeFor }));
     expect(e2.code).toBe('invalid-image');
-    expect(e2.detail?.problems).toEqual([expect.stringMatching(/^ramp_ceils\[0\] = 0 /)]);
+    expect(e2.detail?.problems).toEqual([expect.stringMatching(/^Ceiling, smooth ramp = 0 /)]);
     expect(phases).not.toContain('confirming');
   });
 
@@ -481,18 +455,6 @@ function otherSettings(fake: FakeProgrammer, at: number, value: number) {
   fake.eepromWrites = [];
 }
 
-/** The catalog with `fail` reachable parts broken. */
-function brokenCatalog(fail: (what: 'index' | 'manifest' | 'hex' | 'layout') => boolean): CatalogSource {
-  const down = () => Promise.reject(new Error('HTTP 503'));
-  return {
-    index: () => (fail('index') ? down() : catalog.index()),
-    layoutIndex: () => (fail('index') ? down() : catalog.layoutIndex()),
-    manifest: (p) => (fail('manifest') ? down() : catalog.manifest(p)),
-    hexImage: (e, m) => (fail('hex') ? down() : catalog.hexImage(e, m)),
-    layout: (m, p) => (fail('layout') ? down() : catalog.layout(m, p)),
-  };
-}
-
 describe('review follow-up: the light is checked again before writing (6.2)', () => {
   const D4V2 = layoutOf(NEW, 'hank-emisar-d4v2'); // attiny1634, ISP: no serial number
   const isp = { model: '0113', build: '2026-10-26' };
@@ -565,7 +527,7 @@ describe('review follow-up: catalog not reachable (6.3)', () => {
     const { s } = session([fake], { catalog: brokenCatalog((w) => w === 'index') });
     const e = await rejection(s.write({ eeprom: imageOf(fake, (x) => { x[off()] = 120; }), madeFor }));
     expect(e.code).toBe('catalog');
-    expect(e.message).toMatch(/could not be read \(HTTP 503\)/);
+    expect(e.message).toMatch(/could not be loaded \(HTTP 503\)/);
     expect(fake.eepromWrites).toEqual([]);
   });
 

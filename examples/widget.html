@@ -6,7 +6,7 @@
   <title>&lt;anduril-light&gt; example</title>
   <!--
     The smallest integration of <anduril-light> (docs/widget.md): one module script, one
-    element, read() and write(). A host on another site loads the module from
+    element, read(), write() and writeEeprom(). A host on another site loads the module from
     https://zeroflow.github.io/anduril-webflasher/widget/v1/anduril-light.js instead.
   -->
   <script type="module" src="../widget/v1/anduril-light.js"></script>
@@ -40,6 +40,34 @@
   </fieldset>
 
   <fieldset>
+    <legend>Write an EEPROM image whose layout this page answers for</legend>
+    <p><code>writeEeprom()</code> writes an image made for one exact firmware version after the user
+      confirms it. The layout mode decides how much the flasher's own layouts count:
+      <code>enforce</code> requires a layout the flasher knows and checks the image as <code>write()</code> does,
+      <code>advise</code> warns about unknown layouts and failed checks and writes the bytes,
+      <code>skip</code> just writes.</p>
+    <label>EEPROM file (Intel HEX or binary) <input type="file" id="raw-file" accept=".hex,.eep,.bin"></label>
+    <label>made for model <input id="raw-model" placeholder="0631" size="8"></label>
+    <label>made for build <input id="raw-build" placeholder="2024-04-20" size="12"></label>
+    <label>note shown to the user <input id="raw-note" maxlength="500" size="40" placeholder="ramp ceiling 150 → 120"></label>
+    <label>version check
+      <select id="raw-version">
+        <option value="strict">strict: refuse when the light's version string differs or is missing</option>
+        <option value="warn">warn: tell the user and let them decide</option>
+      </select>
+    </label>
+    <label>flasher's layout
+      <select id="raw-layout">
+        <option value="advise" selected>advise (default): warn about an unknown layout or failed checks, then write</option>
+        <option value="enforce">enforce: the flasher's layout has to be known and the image has to pass its checks</option>
+        <option value="skip">skip: just write; this page answers for the layout</option>
+      </select>
+    </label>
+    <button type="button" id="write-raw">write with writeEeprom()</button>
+    <pre id="write-raw-result">nothing written yet</pre>
+  </fieldset>
+
+  <fieldset>
     <legend>Backup</legend>
     <p id="backup">The widget hands this page every backup it reads, before any write.</p>
   </fieldset>
@@ -47,7 +75,7 @@
   <script type="module">
     const light = document.getElementById('light');
     const show = (id, value) => { document.getElementById(id).textContent = value; };
-    const failure = (e) => `${e.code ?? 'error'}: ${e.message}`;
+    const failure = (e) => `${e.code ?? 'error'}: ${e.message}${e.detail ? `\ndetail: ${JSON.stringify(e.detail, null, 2)}` : ''}`;
 
     document.getElementById('read').addEventListener('click', async () => {
       try {
@@ -57,19 +85,26 @@
           `${r.mcu}, serial ${r.serial ?? 'none'}`,
           r.layout ? `settings layout: ${r.layout.fields.length} fields, ${r.layout.size} bytes from EEPROM address ${r.layout.eepStart}` : 'no settings layout for this build',
         ].join('\n'));
-        if (r.model) document.getElementById('model').value = r.model;
-        if (r.build) document.getElementById('build').value = r.build;
+        for (const prefix of ['', 'raw-']) {
+          if (r.model) document.getElementById(`${prefix}model`).value = r.model;
+          if (r.build) document.getElementById(`${prefix}build`).value = r.build;
+        }
       } catch (e) {
         show('read-result', failure(e));
       }
     });
 
-    document.getElementById('write').addEventListener('click', async () => {
-      const file = document.getElementById('file').files[0];
-      if (!file) return show('write-result', 'choose an EEPROM file first');
+    /** The chosen file as the widget takes it: Intel HEX text (starts with ':') or raw bytes from EEPROM address 0. */
+    async function imageOf(input) {
+      const file = input.files[0];
+      if (!file) return null;
       const bytes = new Uint8Array(await file.arrayBuffer());
-      // Intel HEX is text starting with ':'; anything else is raw bytes from EEPROM address 0.
-      const eeprom = bytes[0] === 0x3a ? new TextDecoder().decode(bytes) : bytes;
+      return bytes[0] === 0x3a ? new TextDecoder().decode(bytes) : bytes;
+    }
+
+    document.getElementById('write').addEventListener('click', async () => {
+      const eeprom = await imageOf(document.getElementById('file'));
+      if (!eeprom) return show('write-result', 'choose an EEPROM file first');
       const madeFor = { model: document.getElementById('model').value.trim(), build: document.getElementById('build').value.trim() };
       try {
         const r = await light.write({ eeprom, madeFor });
@@ -78,6 +113,30 @@
           : 'nothing changed');
       } catch (e) {
         show('write-result', failure(e));
+      }
+    });
+
+    document.getElementById('write-raw').addEventListener('click', async () => {
+      const eeprom = await imageOf(document.getElementById('raw-file'));
+      if (!eeprom) return show('write-raw-result', 'choose an EEPROM file first');
+      const value = (id) => document.getElementById(id).value.trim();
+      try {
+        const r = await light.writeEeprom({
+          eeprom,
+          madeFor: { model: value('raw-model'), build: value('raw-build') },
+          note: value('raw-note') || undefined,
+          version: value('raw-version'),
+          layoutMode: value('raw-layout'),
+        });
+        show('write-raw-result', [
+          `version check: ${r.versionCheck}; layout checked by the flasher: ${r.layoutChecked ? 'yes' : 'no'}`,
+          ...r.layoutWarnings.map((w) => `warning: ${w}`),
+          r.bytes.length ? `${r.bytes.length} ${r.bytes.length === 1 ? 'byte' : 'bytes'} written and verified` : 'nothing changed',
+          ...r.bytes.map((b) => `  0x${b.offset.toString(16).padStart(2, '0')}: ${b.old} → ${b.new}`),
+          ...r.changes.map((c) => `${c.label}: ${c.from} → ${c.to}`),
+        ].join('\n'));
+      } catch (e) {
+        show('write-raw-result', failure(e));
       }
     });
 

@@ -4,9 +4,11 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import '../src/widget/index';
 import { AndurilLightElement, defaultCatalogBase, testHooks } from '../src/widget/element';
+import { offsetRanges } from '../src/widget/view';
 import type { AndurilLightError } from '../src/core/session';
 import type { FakeProgrammer } from '../src/workflow/fake-programmer';
-import { layoutOf, lightOf } from './session-helpers';
+import { eepromOf, hexOf, layoutOf, lightOf } from './session-helpers';
+import { unmatchedFlash } from './helpers';
 import { FakeProgrammer as Fake } from '../src/workflow/fake-programmer';
 
 const PUBLIC = join(__dirname, '..', 'public');
@@ -49,6 +51,8 @@ beforeEach(() => {
   Object.defineProperty(navigator, 'userActivation', { get: () => ({ isActive: active }), configurable: true });
   testHooks!.makeUpdi = () => lights.shift()!;
   testHooks!.trusted = undefined;
+  testHooks!.hostname = () => 'example.org';
+  testHooks!.armMs = 0;
 });
 
 afterEach(() => {
@@ -64,6 +68,7 @@ function element(): AndurilLightElement {
 }
 
 const text = (el: AndurilLightElement) => el.shadowRoot!.textContent!.replace(/\s+/g, ' ');
+const warnTexts = (el: AndurilLightElement) => [...el.shadowRoot!.querySelectorAll('.confirm .warn')].map((x) => x.textContent!.replace(/\s+/g, ' ').trim());
 const button = (el: AndurilLightElement, action: string) => el.shadowRoot!.querySelector<HTMLButtonElement>(`button[data-action="${action}"]`);
 const until = async (cond: () => unknown) => {
   for (let i = 0; i < 500 && !cond(); i++) await new Promise((r) => setTimeout(r, 2));
@@ -471,4 +476,238 @@ describe('review follow-up: lamps and state events (6.7)', () => {
     expect(states.at(-1)).toMatchObject({ phase: 'failed', code: 'verify', message: e.message });
     expect(text(el)).toContain(e.message);
   });
+});
+
+describe('writeEeprom (add-host-layout-write 3.1–3.3)', () => {
+  /** A light running 0281 r2026-10-26 that the catalog does not know. */
+  const unknown = () => new Fake({ mcu: 'avr32dd20', flash: unmatchedFlash(hexOf('r2026-10-26', 'hank-lume-x1')), eeprom: eepromOf('avr32dd20', LUME) });
+  const note = '<b>ramp</b> ceiling 150 → 120';
+
+  async function confirmingBytes(opts: Partial<Parameters<AndurilLightElement['writeEeprom']>[0]> = {}) {
+    const fake = unknown();
+    lights.push(fake);
+    const el = element();
+    const w = withGesture(() => el.writeEeprom({ eeprom: imageWith(fake, 120), madeFor, note, ...opts }));
+    await until(() => button(el, 'confirm-write'));
+    return { el, fake, w };
+  }
+
+  it('opens the chooser in the host\'s gesture and writes after a trusted press', async () => {
+    const { el, fake, w } = await confirmingBytes();
+    expect(requestPort).toHaveBeenCalledTimes(1);
+    testHooks!.trusted = () => true;
+    button(el, 'confirm-write')!.click();
+    await expect(w).resolves.toMatchObject({ layoutChecked: false, versionCheck: 'match', bytes: [{ offset: LUME.eepStart + CEIL, new: 120 }] });
+    expect(fake.region('eeprom')[LUME.eepStart + CEIL]).toBe(120);
+  });
+
+  it('rejects with unsupported-browser without Web Serial and WebUSB', async () => {
+    setNavigator({});
+    const el = element();
+    expect((await rejection(el.writeEeprom({ eeprom: new Uint8Array(), madeFor }))).code).toBe('unsupported-browser');
+  });
+
+  it('unknown build (default advise): heading, attribution, warning and hint, note, offsets, keys (7.2, 8.2)', async () => {
+    const { el, w } = await confirmingBytes();
+    const t = text(el);
+    const at = `0x${(LUME.eepStart + CEIL).toString(16).toUpperCase().padStart(2, '0')}`;
+    const order = [
+      'Write 1 byte of settings from example.org to the light?',
+      'example.org says these settings are for firmware 0281 2026-10-26.',
+      'The flasher does not know where this firmware keeps its settings, so it cannot check what example.org changes. Write only if you trust example.org.',
+      'Identified only by its version string 0281.2026-10-26.',
+      'Note from example.org:',
+      `Byte at ${at}`,
+      'Press "save ZIP" first to keep your current settings',
+    ];
+    for (const x of order) expect(t).toContain(x);
+    const idx = order.map((x) => t.indexOf(x));
+    expect(idx).toEqual([...idx].sort((p, q) => p - q));
+    expect(warnTexts(el)).toEqual(['The flasher does not know where this firmware keeps its settings, so it cannot check what example.org changes. Write only if you trust example.org.']);
+    expect(t).not.toContain('different firmware');
+    expect(button(el, 'confirm-cancel')).not.toBeNull();
+    button(el, 'confirm-cancel')!.click();
+    expect((await rejection(w)).code).toBe('cancelled');
+  });
+
+  it('arms the write key only after a moment: an early trusted press does nothing (review A5)', async () => {
+    testHooks!.armMs = 40;
+    const { el, fake, w } = await confirmingBytes();
+    testHooks!.trusted = () => true;
+    expect(button(el, 'confirm-write')!.disabled).toBe(true);
+    button(el, 'confirm-write')!.disabled = false; // a press that lands anyway
+    button(el, 'confirm-write')!.click();
+    await new Promise((r) => setTimeout(r, 5));
+    expect(fake.eepromWrites).toEqual([]);
+    (el as unknown as { render(): void }).render();
+    expect(button(el, 'confirm-write')!.disabled).toBe(true); // rendered again, still not armed
+    await new Promise((r) => setTimeout(r, 60));
+    expect(button(el, 'confirm-write')!.disabled).toBe(false);
+    button(el, 'confirm-write')!.click();
+    await expect(w).resolves.toMatchObject({ bytes: [{ new: 120 }] });
+  });
+
+  it('says the page did not say what changes when there is no note', async () => {
+    const { el, w } = await confirmingBytes({ note: undefined });
+    expect(text(el)).toContain('example.org did not say what this changes.');
+    button(el, 'confirm-cancel')!.click();
+    await rejection(w);
+  });
+
+  it('after "save ZIP" the backup line names the saved ZIP; a cancel is a calm notice, not an error', async () => {
+    const { el, w } = await confirmingBytes();
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:x', revokeObjectURL: () => undefined }));
+    button(el, 'download-backup')!.click();
+    await until(() => text(el).includes('Your current settings are in the backup ZIP you saved.'));
+    expect(text(el)).not.toContain('factory reset');
+    button(el, 'confirm-cancel')!.click();
+    expect((await rejection(w)).code).toBe('cancelled');
+    await until(() => el.shadowRoot!.querySelector('.notice'));
+    expect(el.shadowRoot!.querySelector('.notice.fault')).toBeNull();
+    expect(el.shadowRoot!.querySelector('.notice.info')!.textContent).toContain('cancelled');
+  });
+
+  it('shows the page\'s note with markup as literal text', async () => {
+    const { el, w } = await confirmingBytes();
+    const shown = el.shadowRoot!.querySelector('.note')!;
+    expect(shown.textContent).toBe(note);
+    expect(shown.querySelector('b')).toBeNull();
+    button(el, 'confirm-cancel')!.click();
+    await rejection(w);
+  });
+
+  it('a differing version: one warning with the light\'s side, the page\'s build stated once', async () => {
+    const { el, w } = await confirmingBytes({ madeFor: { model: '0281', build: '2024-04-20' }, version: 'warn', layoutMode: 'skip' });
+    expect(warnTexts(el)).toEqual(['Your light runs different firmware: 0281 2026-10-26.']);
+    const t = text(el);
+    expect(t.split('2024-04-20').length - 1).toBe(1);
+    expect(t).toContain('example.org says these settings are for firmware 0281 2024-04-20.');
+    button(el, 'confirm-cancel')!.click();
+    await rejection(w);
+  });
+
+  it('says "this page" when the document has no host name', async () => {
+    testHooks!.hostname = () => '';
+    const { el, w } = await confirmingBytes();
+    const t = text(el);
+    expect(t).toContain('Write 1 byte of settings from this page to the light?');
+    expect(t).toContain('this page says these settings are for firmware 0281 2026-10-26.');
+    expect(t).toContain('Write only if you trust this page.');
+    expect(t).toContain('Note from this page:');
+    button(el, 'confirm-cancel')!.click();
+    await rejection(w);
+  });
+
+  it('writes nothing on a click dispatched by a script', async () => {
+    const { el, fake, w } = await confirmingBytes();
+    button(el, 'confirm-write')!.click();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(fake.eepromWrites).toEqual([]);
+    expect(el.state.phase.name).toBe('confirming');
+    button(el, 'confirm-cancel')!.click();
+    await rejection(w);
+  });
+
+  it('shows the bytes written and verified', async () => {
+    const { el, w } = await confirmingBytes();
+    testHooks!.trusted = () => true;
+    button(el, 'confirm-write')!.click();
+    await w;
+    await until(() => text(el).includes('1 byte written and verified'));
+    expect(text(el)).not.toContain('settings written and verified');
+  });
+
+  it('by meaning: attribution, version warning and note above the changes (7.2)', async () => {
+    const fake = lightOf('r2026-10-26', 'hank-lume-x1');
+    lights.push(fake);
+    const el = element();
+    const w = withGesture(() => el.writeEeprom({ eeprom: imageWith(fake, 120), madeFor: { model: '0281', build: '2020-01-01' }, version: 'warn', note }));
+    await until(() => button(el, 'confirm-write'));
+    const t = text(el);
+    const order = ['example.org says these settings are for firmware 0281 2020-01-01.', 'Your light runs different firmware: 0281 2026-10-26.', 'Note from example.org:', 'ramp'];
+    const idx = order.map((x) => t.lastIndexOf(x));
+    expect(idx.every((i) => i >= 0)).toBe(true);
+    expect(idx).toEqual([...idx].sort((p, q) => p - q));
+    expect(warnTexts(el)).toEqual(['Your light runs different firmware: 0281 2026-10-26.']);
+    expect(el.shadowRoot!.querySelector('.note')!.textContent).toBe(note);
+    expect(t).not.toContain('has not checked');
+    button(el, 'confirm-cancel')!.click();
+    await rejection(w);
+  });
+
+  it('write(): the confirmation is unchanged (no attribution, no note)', async () => {
+    const fake = lightOf('r2026-10-26', 'hank-lume-x1');
+    lights.push(fake);
+    const el = element();
+    const w = withGesture(() => el.write({ eeprom: imageWith(fake, 120), madeFor }));
+    await until(() => button(el, 'confirm-write'));
+    const t = text(el);
+    expect(t).toContain('Write 1 setting to the light?');
+    expect(t).not.toContain('says this image');
+    expect(el.shadowRoot!.querySelector('.confirm .warn, .confirm .note')).toBeNull();
+    button(el, 'confirm-cancel')!.click();
+    await rejection(w);
+  });
+});
+
+describe('writeEeprom layout mode in the view (add-host-layout-write 6.2)', () => {
+  async function known(opts: Partial<Parameters<AndurilLightElement['writeEeprom']>[0]>, value = 120) {
+    const fake = lightOf('r2026-10-26', 'hank-lume-x1');
+    lights.push(fake);
+    const el = element();
+    const w = withGesture(() => el.writeEeprom({ eeprom: imageWith(fake, value), madeFor, ...opts }));
+    await until(() => button(el, 'confirm-write'));
+    return { el, fake, w };
+  }
+
+  it('skip on a known build: no layout line, only the neutral identification; no warning (8.2)', async () => {
+    const { el, w } = await known({ layoutMode: 'skip' });
+    const t = text(el);
+    expect(t).toContain('example.org says these settings are for firmware 0281 2026-10-26.');
+    expect(t).toContain('Identified as 0281 hank-lume-x1, release r2026-10-26.');
+    expect(t).not.toMatch(/The flasher (knows|does not know|checked|could not)/);
+    expect(warnTexts(el)).toEqual([]);
+    button(el, 'confirm-cancel')!.click();
+    await rejection(w);
+  });
+
+  it('skip on an unknown build: only the identification hint, no warning (8.2)', async () => {
+    const fake = new Fake({ mcu: 'avr32dd20', flash: unmatchedFlash(hexOf('r2026-10-26', 'hank-lume-x1')), eeprom: eepromOf('avr32dd20', LUME) });
+    lights.push(fake);
+    const el = element();
+    const w = withGesture(() => el.writeEeprom({ eeprom: imageWith(fake, 120), madeFor, layoutMode: 'skip' }));
+    await until(() => button(el, 'confirm-write'));
+    const t = text(el);
+    expect(t).toContain('Identified only by its version string 0281.2026-10-26.');
+    expect(t).not.toMatch(/The flasher (knows|does not know|checked|could not)/);
+    expect(warnTexts(el)).toEqual([]);
+    button(el, 'confirm-cancel')!.click();
+    await rejection(w);
+  });
+
+  it('advise with failures: the checked build and each failure, styled as a warning, above the bytes', async () => {
+    const fake = lightOf('r2026-10-26', 'hank-lume-x1');
+    lights.push(fake);
+    const el = element();
+    const image = fake.region('eeprom');
+    image[LUME.eepStart + 1 + LUME.fields.find((f) => f.name === 'ramp_style')!.offset] = 7;
+    const w = withGesture(() => el.writeEeprom({ eeprom: image, madeFor, layoutMode: 'advise' }));
+    await until(() => button(el, 'confirm-write'));
+    const items = [...el.shadowRoot!.querySelectorAll('.warn .warnings li')].map((li) => li.textContent);
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatch(/^Ramp style = 7 is out of range/);
+    const lead = 'The flasher found problems with these settings for 0281 hank-lume-x1 (release r2026-10-26):';
+    expect(warnTexts(el)).toHaveLength(1);
+    expect(warnTexts(el)[0]).toContain(lead);
+    const t = text(el);
+    expect(t.indexOf(lead)).toBeLessThan(t.indexOf('Byte at'));
+    expect(t).not.toContain('Identified');
+    button(el, 'confirm-cancel')!.click();
+    await rejection(w);
+  });
+});
+
+it('formats changed offsets as ranges (add-host-layout-write D4)', () => {
+  expect(offsetRanges([0, 1, 2, 15, 0x22, 0x23, 0x100])).toBe('0x00–0x02, 0x0F, 0x22–0x23, 0x100');
+  expect(offsetRanges([5])).toBe('0x05');
 });
