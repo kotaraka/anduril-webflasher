@@ -145,7 +145,7 @@ Results of tests on real lights (tasks 1.1–1.3, 6.2, 7.x, 8.x, 9.2 of
 
 ### 2026-12-13 – the serial port object after a replug (reopen-last-adapter task 1.1)
 - Adapter:            thefreeman UPDI pogo adapter (CH340, USB 1A86:7523)
-- Browser / OS:       not recorded
+- Browser / OS:       Chrome (current release on 2026-12-13), Windows 11
 - Test:               `navigator.serial.getPorts()` before and after unplugging and replugging the adapter's USB cable
 - Result:             same object (`a === b` is `true`); `getInfo()` gives `{ usbVendorId: 6790, usbProductId: 29987 }` (1A86:7523)
 - Notes:              "reconnect" therefore finds the adapter in step 1 of design D2 (same object). The USB id match (step 2) is only a fallback, for browsers that hand out a new object. The USBasp was not tested.

@@ -27,8 +27,8 @@ USBasp, and SHALL NOT probe or open a device the user has not picked or granted 
 ### Requirement: A reconnect reopens the adapter of the session
 Within one visit, "reconnect" and "try again" SHALL reopen the adapter the page last opened, without a
 device chooser, while that adapter is still granted and plugged in. This SHALL hold no matter which key
-opened it, and also after the adapter was unplugged and plugged in again. A chooser SHALL open only when
-the page cannot tell which granted, plugged-in adapter it used.
+opened it, and also after the adapter was unplugged and plugged in again. When the page cannot tell which
+granted, plugged-in adapter it used, it SHALL offer the adapter choices and SHALL NOT open a chooser by itself.
 
 #### Scenario: Reconnect after the first pick
 - **WHEN** the user connected by picking a serial port in the chooser, the connection is lost, and the user presses "reconnect"
@@ -44,7 +44,7 @@ the page cannot tell which granted, plugged-in adapter it used.
 
 #### Scenario: Adapter cannot be told apart
 - **WHEN** the adapter was unplugged and two granted adapters of the same kind with the same USB vendor and product id are plugged in when the user presses "reconnect"
-- **THEN** the page opens the chooser for that kind of adapter
+- **THEN** the page does not pick one and offers the adapter choices; a chooser opens only when the user presses one of them
 
 #### Scenario: Adapter gone
 - **WHEN** the adapter the page last opened is no longer plugged in and no adapter of its kind matches, and the user presses "reconnect"

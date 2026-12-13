@@ -144,3 +144,7 @@ The workflow frame SHALL offer a "start over" key whenever the workflow is past 
 #### Scenario: Start over after no light was found
 - **WHEN** no light was found on the port and the user chooses "start over"
 - **THEN** the page returns to the connect step without an error notice
+
+#### Scenario: Connect again after start over
+- **WHEN** the user chose "start over" and the adapter used before is still plugged in
+- **THEN** the connect step offers that adapter as its first key ("connect the UPDI adapter" or "connect the USBasp"), which connects without a device chooser; the page does not connect by itself

@@ -2,7 +2,7 @@
 
 ## 1. Hardware check (design Risks)
 
-- [ ] 1.1 In Chrome, connect a UPDI adapter, unplug and replug it, and log whether `navigator.serial.getPorts()` returns the same `SerialPort` object (`===`) and its `getInfo()` ids. Do the same with a USBasp and `navigator.usb.getDevices()` (also log `serialNumber`). Record the result with the date in `docs/hardware-log.md`. Verify that the entry names browser version, OS and adapter for each case.
+- [x] 1.1 In Chrome, connect a UPDI adapter, unplug and replug it, and log whether `navigator.serial.getPorts()` returns the same `SerialPort` object (`===`) and its `getInfo()` ids. Do the same with a USBasp and `navigator.usb.getDevices()` (also log `serialNumber`). Record the result with the date in `docs/hardware-log.md`. Verify that the entry names browser version, OS and adapter for each case.
 
 ## 2. Reopen the last adapter (D1, D2)
 

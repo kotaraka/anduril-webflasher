@@ -23,7 +23,7 @@ without a chooser, or the retry is no shorter than today.
   and "try again" use, in this order: the same port or USB device if it is still granted and plugged
   in; else the one granted adapter of the same kind with the same USB vendor and product id (the
   adapter was unplugged and plugged in again); else the one granted, plugged-in adapter (today's
-  reuse); and only then a chooser.
+  reuse); and otherwise the adapter keys, which open a chooser when pressed.
 - **Start over keeps the adapter offer.** After start over, the connect step offers a one-press key for
   the adapter used before ("connect the UPDI adapter" or "connect the USBasp") while it is still plugged
   in, even when other granted adapters are plugged in too. Start over still closes the connection; it
