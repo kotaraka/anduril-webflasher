@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { CHOOSE_ADAPTER, NO_WEBUSB, offeredAdapter, openAdapter, type AdapterEnv } from '../src/workflow/adapter';
 import { AdapterError, type Programmer } from '../src/workflow/programmer';
 import type { UsbDeviceLike } from '../src/workflow/usbasp-programmer';
+import { Ch340Port } from '../src/workflow/ch340-port';
+import { updiSerial } from '../src/workflow/updi-serial';
 
 const port = { id: 'port' } as unknown as SerialPort;
 const usbasp = { vendorId: 0x16c0, productId: 0x05dc } as unknown as UsbDeviceLike;
@@ -149,5 +151,63 @@ describe('reopening the last adapter (reopen-last-adapter D1, D2)', () => {
     expect(await offeredAdapter(none.e)).toBeNull();
     const one = env([], [usbasp]);
     expect(await offeredAdapter(one.e)).toBe('usbasp');
+  });
+});
+
+describe('UPDI adapter on Android (add-android-updi-webusb task 2.2, design D1)', () => {
+  const ANDROID = { userAgentData: { platform: 'Android' } };
+  const ch340 = () => ({ vendorId: 0x1a86, productId: 0x7523 }) as unknown as UsbDeviceLike;
+
+  /** Android Chrome: Web Serial exists but must never be asked; the CH340 comes through WebUSB. */
+  function android(devices: UsbDeviceLike[], chosen: UsbDeviceLike = ch340()) {
+    const opened: string[] = [];
+    const requests: unknown[] = [];
+    const usb = {
+      getDevices: async () => devices,
+      requestDevice: async (o: unknown) => { opened.push('usb chooser'); requests.push(o); return chosen; },
+    };
+    const webSerial = {
+      getPorts: async () => { opened.push('web serial ports'); return []; },
+      requestPort: async () => { opened.push('web serial chooser'); return port; },
+    };
+    const e: AdapterEnv = {
+      serial: updiSerial({ ...ANDROID, serial: webSerial, usb }),
+      usb,
+      platform: 'Android',
+      makeUpdi: (p) => ({ protocol: 'updi', p }) as unknown as Programmer,
+      makeUsbasp: (d) => ({ protocol: 'isp', d }) as unknown as Programmer,
+    };
+    return { e, opened, requests };
+  }
+
+  it('"UPDI adapter (serial)" opens the CH340 chooser, not the Web Serial one', async () => {
+    const chosen = ch340();
+    const { e, opened, requests } = android([], chosen);
+    const prog = await openAdapter('updi', e) as unknown as { protocol: string; p: Ch340Port };
+    expect(prog.protocol).toBe('updi');
+    expect(prog.p).toBeInstanceOf(Ch340Port);
+    expect(prog.p.device).toBe(chosen);
+    expect(requests).toEqual([{ filters: [{ vendorId: 0x1a86, productId: 0x7523 }] }]);
+    expect(opened).toEqual(['usb chooser']);
+  });
+
+  it('reuses a single granted CH340 over UPDI without a chooser', async () => {
+    const { e, opened } = android([ch340()]);
+    expect(await offeredAdapter(e)).toBe('updi');
+    expect((await openAdapter('auto', e)).protocol).toBe('updi');
+    expect(opened).toEqual([]);
+  });
+
+  it('finds the CH340 by its ids after a replug', async () => {
+    const before = android([ch340()]);
+    await openAdapter('auto', before.e);
+    const fresh = ch340();
+    // The replugged CH340 is a new USBDevice (a new port object); a USBasp is plugged in too.
+    const { e, opened } = android([fresh, usbasp]);
+    e.last = before.e.last;
+    expect(e.last).toMatchObject({ kind: 'updi', vendorId: 0x1a86, productId: 0x7523 });
+    const prog = await openAdapter('last', e) as unknown as { p: Ch340Port };
+    expect(prog.p.device).toBe(fresh);
+    expect(opened).toEqual([]);
   });
 });

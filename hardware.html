@@ -57,7 +57,7 @@
           </ul>
           <h3>Use</h3>
           <ol>
-            <li>Plug the adapter in and choose its serial port on the flasher page.</li>
+            <li>Plug the adapter in and choose its serial port on the flasher page (on an Android phone: the adapter in the USB device list, see <a href="#android">below</a>).</li>
             <li>Hold the pins flat on the pads, <strong>+</strong> and <strong>R</strong> on the pads labelled so.</li>
             <li>Keep holding while the page connects, backs up and flashes.</li>
           </ol>
@@ -96,6 +96,15 @@
         <li><strong>3.3&nbsp;V adapter, fix 2:</strong> rewire the + pin to USB 5&nbsp;V (<a href="https://budgetlightforum.com/t/wts-usb-updi-programmers-for-attiny1616-avr32dd20-drivers-sofirn-wurkkos-fireflylite-emisar/71459/255">BLF post with photo</a>).</li>
       </ul>
       <p>A failed attempt does no harm.</p>
+
+      <h3 id="android">Android phones</h3>
+      <p>On Android, UPDI lights can be flashed in Chrome with the <strong>USB UPDI pogo adapter</strong> (its USB-serial chip is a CH340) plugged into the phone over USB OTG: a USB-C to USB-C cable, or an OTG adapter. Choosing "UPDI adapter (serial)" opens Chrome's USB device list, which shows only CH340 adapters.</p>
+      <ul>
+        <li>Other USB-serial chips (CP2102, FT232, CH9102) do not work on Android: a home-made adapter needs a CH340.</li>
+        <li>Chrome's serial port chooser on Android (Web Serial) lists only Bluetooth devices, never a USB adapter. That is why the page uses the USB device list there.</li>
+        <li>The adapter is reused without the device list, for example after a reload, as long as it stays plugged in. After unplugging it, choose it in the list again: the CH340 has no USB serial number, so Chrome forgets it.</li>
+        <li>Turn Chrome's "Desktop site" off. With it on, the page does not see Android and offers only Bluetooth devices.</li>
+      </ul>
 
       <details class="block">
         <summary>Build your own: USB-serial adapter with a resistor</summary>
@@ -161,6 +170,7 @@
           <h3>UPDI adapter</h3>
           <ul>
             <li>Use a browser with Web Serial (Chrome, Edge, recent Firefox). Safari has none.</li>
+            <li>Android: use Chrome and a CH340 adapter over USB OTG (see <a href="#android">Android phones</a>).</li>
             <li>Close Arduino IDE, avrdude or serial monitors that hold the port.</li>
             <li>Press the pins on flat; check that GND touches.</li>
             <li>Emisar D3AA on a 3.3&nbsp;V adapter: see <a href="#d3aa">above</a>.</li>

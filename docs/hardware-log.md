@@ -187,3 +187,39 @@ Results of tests on real lights (tasks 1.1–1.3, 6.2, 7.x, 8.x, 9.2 of
 - Not tested on hardware: no avr32dd20 light with a Lume X1 driver at hand (maintainer). The avr32dd20 fork
   path (`0462.0.7b19a51` matched with `fireflies-lume-x1-avr32dd20` of the loneoceans set `7b19a51`) is checked
   by tests only (`tests/build-match.test.ts`, add-fork-layouts 4.1).
+
+### 2026-12-13 – UPDI from an Android phone over WebUSB (add-android-updi-webusb task 3.1): Stellar X4 (attiny1616)
+- Phone:              Google Pixel 9a, current Android, current Chrome. The UA string says "Android 10; K"
+                      and Chrome 158: Chrome's reduced user agent, not the real version.
+- Adapter:            thefreeman UPDI pogo adapter (CH340, USB 1A86:7523, chip version 0x35,
+                      bcdDevice 81.2.2, "USB Serial") over USB-C OTG
+- Power:              adapter VCC from the phone, battery removed
+- Tool:               anduril-webflasher dev server behind Caddy (HTTPS), claude/main 5929b1d + working
+                      tree of add-android-updi-webusb; layer checks with the dev page `ch340-debug.html`
+- Chooser:            Chrome's USB device list, CH340 only ("USB Serial")
+- Connect:            1st try failed: "No echo received for UPDI command". The adapter echoed fine on raw
+                      WebUSB and through the port's streams. Cause: WebUPDI does not await `setSignals`,
+                      and its first command overtook the queued "break off". Break disables TX, so the
+                      bytes were never sent. Fixed: a write waits for the control transfers asked for
+                      before it.
+- SIB family / NVM:   tinyAVR / P:0
+- Backup:             1st try stopped at ~50 % with "Read timeout". Cause: one bulk IN transfer in flight;
+                      the CH340 FIFO overflowed during the JS round trip. Loopback burst of 1024 bytes:
+                      1018, 976 and 918 received with one transfer in flight, 1024 in order (3 of 3) with
+                      8 in flight. Fixed: 8 bulk IN transfers in flight. Then: 16 KiB flash read in 2.8 s
+                      (debug page), backup ok.
+- Flash + verify:     ok
+- Settings write:     ok
+- Flash time:         about 10 s from the flash key to "verified" (stopwatch; a first rough estimate said
+                      30 s). Desktop with the same light and adapter: about 6 s.
+- Break:              CH340 break register (`ch341_break_ctl`); the low-baud fallback (design D3) was not
+                      needed
+- Screen lock (3.2):   screen locked during a flash: the flash finished and verified, about 10 s
+- Replug (3.2):       after unplugging and replugging the adapter, connecting opened the USB device list
+                      again. A reload with the adapter left plugged in reused it without a chooser. Cause:
+                      the CH340 has no USB serial number, and Chrome keeps a WebUSB grant across unplugging
+                      only for devices with one. Spec scenario revised ("CH340 replugged on Android").
+- Desktop site (3.2): with Chrome's "Desktop site" on, the page does not see Android and opens the Web
+                      Serial chooser (Bluetooth only), as before this change (design Risks).
+- Notes:              Spec scenario "Flashing from Android": connect, backup, identify, flash, verify and
+                      settings write pass.

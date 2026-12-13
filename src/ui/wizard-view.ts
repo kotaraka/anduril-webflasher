@@ -44,6 +44,8 @@ export interface WizardOptions {
   serialSupported: boolean;
   /** WebUSB, for a USBasp (ISP lights). */
   usbSupported?: boolean;
+  /** Android: the UPDI adapter is reached over WebUSB (add-android-updi-webusb D2). */
+  android?: boolean;
   /** Browser platform, for the USBasp driver note. */
   platform?: string;
   /** The one granted, plugged-in adapter that "connect" reuses without a chooser (design D1). */
@@ -338,6 +340,10 @@ export class WizardView {
 
   private body(s: State): Raw {
     const p = s.phase;
+    if (!this.opts.serialSupported && !this.opts.usbSupported && this.opts.android) {
+      return html`<h3>Flashing on Android needs a browser with WebUSB (e.g. Chrome)</h3>
+        <p>This browser has no WebUSB, so it cannot talk to the adapter. The catalog below works in any browser: download a hex there and flash it from a computer.</p>`;
+    }
     if (!this.opts.serialSupported && !this.opts.usbSupported) {
       return html`<h3>Flashing needs a browser with Web Serial (e.g. Chrome, Edge, recent Firefox)</h3>
         <p>This browser has no Web Serial, so it cannot talk to the light. The catalog below works in any browser: download a hex there and flash it with avrdude.</p>`;

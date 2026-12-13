@@ -13,8 +13,8 @@ import { writeCheck, writeCheckText } from '../lib/write-check';
 
 export interface ViewInput {
   state: SessionState;
-  /** Web Serial and WebUSB available in this browser. */
-  apis: { serial: boolean; usb: boolean };
+  /** UPDI ports (Web Serial, or WebUSB on Android) and WebUSB available in this browser. */
+  apis: { serial: boolean; usb: boolean; android?: boolean };
   /** A call waits for the user to choose the adapter with a connect key (D4). */
   waitingForConnect: boolean;
   /** An operation runs (the confirmation waits for the user). */
@@ -27,6 +27,10 @@ export interface ViewInput {
 
 export const UNSUPPORTED_TEXT =
   'This browser cannot reach a light: it has neither Web Serial nor WebUSB. Use Chrome or Edge (UPDI and ISP lights) or a recent Firefox (UPDI lights only).';
+
+/** On Android the UPDI adapter is reached over WebUSB (add-android-updi-webusb D2). */
+export const ANDROID_UNSUPPORTED_TEXT =
+  'This browser cannot reach a light: on Android, flashing needs a browser with WebUSB. Use Chrome.';
 
 /** Display data of the connected light, from the session device, backup and build match. */
 export function displayData(s: SessionState): DisplayData | null {
@@ -92,7 +96,7 @@ function connectKeys(v: ViewInput, waiting: boolean): Raw {
 function step(v: ViewInput): Raw {
   const s = v.state;
   const p = s.phase;
-  if (!v.apis.serial && !v.apis.usb) return html`<p>${UNSUPPORTED_TEXT}</p>`;
+  if (!v.apis.serial && !v.apis.usb) return html`<p>${v.apis.android ? ANDROID_UNSUPPORTED_TEXT : UNSUPPORTED_TEXT}</p>`;
   if (v.waitingForConnect) {
     return html`<h3>Connect the light</h3><p>Choose the adapter the light is connected to. The browser then asks which device to use.</p>${connectKeys(v, true)}`;
   }
