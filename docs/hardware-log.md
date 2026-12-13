@@ -118,3 +118,27 @@ Results of tests on real lights (tasks 1.1–1.3, 6.2, 7.x, 8.x, 9.2 of
 - UI finding:         every confirmation had the fault-red frame, so a `skip` confirmation read as an error.
                       Changed: the confirmation has a neutral frame (housing ink); warnings keep the caution line,
                       red is for refusals and faults only.
+
+### 2026-12-13 – a build without a date on hardware (add-commit-version-string task 6.2): Stellar X4 (attiny1616, UPDI)
+- Tool:               dev server (claude/feature-commit-version-string at ee19520), main page and
+                      `examples/widget.html`.
+- Before:             backup of 0461 2026-12-11 fireflies-lume-x1-attiny1616, 1E 94 21, serial 304F 314D 3243 E143 0B22.
+- Restore:            loneoceans' `anduril.fireflies-lume-x1-40w-2026-02-18.hex` (tests/fixtures/loneoceans), renamed to
+                      the backup scheme `lume-x1_attiny1616_20261213-120000_flash.hex`. A name with `-` before the MCU
+                      (`lume-x1-attiny1616_…`) is refused ("cannot tell the MCU"), as intended.
+- Read again:         model 0461, build readout `0 - 7 b 1 9 a 5 1` with buzz marks for b and a; build row
+                      "commit 7b19a51, age unknown · r2026-12-11 available".
+- Version Check:      the light blinks 0461, 0, 7, buzz, 1, 9, buzz, 5, 1: the same as the panel.
+- `writeEeprom()`:    madeFor 0461 / 0.7b19a51, strict, advise. The light's EEPROM after the restore was erased (all 0xFF;
+                      the restore erases the chip and his firmware had not saved settings yet).
+                      Image equal to the light's EEPROM: "The image holds the bytes the light has already. Nothing was
+                      written." (the version check passed before the compare).
+                      Image from the r2026-12-11 backup (`mock-eeprom --poke 0x06=120`): the confirmation listed 66 bytes
+                      at 0x00–0x41, because the light no longer had those settings. Cancelled; the flasher compared correctly,
+                      the image was wrong.
+                      Image from the erased EEPROM with 0x06 = 120: confirmation "Write 1 byte of settings from localhost
+                      to the light?", the version line, the "does not know where this firmware keeps its settings" warning,
+                      "Identified only by its version string 0461.0.7b19a51.", "Byte at 0x06". Written: "1 byte written and
+                      verified".
+- After:              r2026-12-11 flashed back and the settings restored from the backup (maintainer: "restore ok,
+                      settings flash ok").
