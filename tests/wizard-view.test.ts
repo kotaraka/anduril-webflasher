@@ -155,6 +155,26 @@ describe('wizard frame: the display carries model and build (display-dedupe)', (
     expect(t.out()).toMatch(/>flash r2026-10-26 again</);
   });
 
+  it('says "age unknown" with an unlit lamp for a commit build and names the release (add-commit-version-string 3.2)', async () => {
+    const t = setup({ flash: firmware('0631', '0.7b19a51') });
+    await t.wf.connect();
+    await t.wf.backup();
+    const out = t.out();
+    expect(out).toMatch(/<span class="lamp " aria-hidden="true"><\/span><span>commit 7b19a51, age unknown · r2026-10-26 available</);
+    expect(out).not.toContain('latest');
+    expect(out).not.toContain('up-arrow');
+    expect(out).toMatch(/data-action="flash"[^>]*>flash r2026-10-26</);
+  });
+
+  it('names the commit in the installed-build sentence (add-commit-version-string 3.2)', async () => {
+    const t = setup({ flash: firmware('9999', '0.7b19a51') });
+    await t.wf.connect();
+    await t.wf.backup();
+    const out = t.out();
+    expect(out).toContain('Installed: model <span class="num">9999</span>, commit 7b19a51.');
+    expect(out).not.toContain('build 0.7b19a51');
+  });
+
   it('names the model on the key and opens the choice for a different model', async () => {
     const t = setup();
     await t.wf.connect();
