@@ -215,7 +215,7 @@ describe('writeEeprom: light without a layout of the flasher (2.4)', () => {
     const { s } = session([fake], { catalog: noLayouts });
     const w = s.writeEeprom({ eeprom: edited(fake, (x) => { x[ceil] = 120; }), madeFor: made });
     const c = await confirming(s);
-    expect(c.bytes?.identified).toEqual({ kind: 'no-layout', model: '0281', name: 'hank-lume-x1', release: NEW });
+    expect(c.bytes?.identified).toEqual({ kind: 'no-layout', model: '0281', name: 'hank-lume-x1', source: `release ${NEW}` });
     s.cancel();
     expect((await rejection(w)).code).toBe('cancelled');
     expect(fake.eepromWrites).toEqual([]);
@@ -407,7 +407,7 @@ describe('writeEeprom: layout mode (6.1, 7.1)', () => {
     const c = await confirming(s);
     expect(c.changes).toEqual([]);
     expect(c.bytes).toMatchObject({
-      identified: { kind: 'known', model: '0281', name: 'hank-lume-x1', release: NEW },
+      identified: { kind: 'known', model: '0281', name: 'hank-lume-x1', source: `release ${NEW}` },
       layoutMode: 'skip',
       warnings: [],
     });
@@ -565,7 +565,8 @@ describe('writeEeprom and write(): builds from a checkout without release tags (
     const w = s.writeEeprom({ eeprom: edited(fake, (e) => { e[at] ^= 1; }), madeFor: lone });
     const c = await confirming(s);
     expect(c.version).toEqual({ outcome: 'match', madeFor: lone, light: lone });
-    expect(c.bytes?.identified).toEqual({ kind: 'version-only', versionString: '0461.0.7b19a51' });
+    // add-fork-layouts: the build is matched by defaults with the loneoceans layout of 7b19a51
+    expect(c.bytes?.identified).toEqual({ kind: 'known', model: '0461', name: 'fireflies-lume-x1-40w', source: 'loneoceans/anduril, commit 7b19a51' });
     s.confirm();
     await expect(w).resolves.toMatchObject({ versionCheck: 'match' });
   });

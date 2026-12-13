@@ -6,6 +6,36 @@
       "releaseDate": "2025-07-07",
       "hexCount": 77,
       "manifest": "releases/r2025-07-07/manifest.json"
+    },
+    {
+      "tag": "loneoceans-fb58c40",
+      "releaseDate": null,
+      "hexCount": 1,
+      "manifest": "releases/loneoceans-fb58c40/manifest.json"
+    },
+    {
+      "tag": "loneoceans-e1917f5",
+      "releaseDate": null,
+      "hexCount": 2,
+      "manifest": "releases/loneoceans-e1917f5/manifest.json"
+    },
+    {
+      "tag": "loneoceans-7b19a51",
+      "releaseDate": null,
+      "hexCount": 5,
+      "manifest": "releases/loneoceans-7b19a51/manifest.json"
+    },
+    {
+      "tag": "loneoceans-721ca98",
+      "releaseDate": null,
+      "hexCount": 2,
+      "manifest": "releases/loneoceans-721ca98/manifest.json"
+    },
+    {
+      "tag": "loneoceans-584d524",
+      "releaseDate": null,
+      "hexCount": 5,
+      "manifest": "releases/loneoceans-584d524/manifest.json"
     }
   ]
 }

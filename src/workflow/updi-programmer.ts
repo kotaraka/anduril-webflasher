@@ -5,7 +5,7 @@
 import { UpdiApplication } from '../../vendor/webupdi/serialupdi/application';
 import type { Mcu } from '../lib/mcu';
 import { eepromChunks, MEMORY_MAPS, regionOf, SIGROW_ADDRESS, type Section } from './memory-map';
-import { NoDeviceError, type ConnectResult, type Programmer } from './programmer';
+import { AdapterError, NoDeviceError, type ConnectResult, type Programmer } from './programmer';
 
 const NVMCTRL_ADDRESS = 0x1000;
 const SYSCFG_ADDRESS = 0x0f00;
@@ -40,6 +40,8 @@ export class UpdiProgrammer implements Programmer {
       await app.init();
     } catch (e) {
       await this.closePort();
+      // The CH340 over WebUSB says itself why it could not be opened (add-android-updi-webusb D5).
+      if (e instanceof AdapterError) throw e;
       throw new Error(`Could not open the serial port: ${(e as Error).message}`);
     }
     this.app = app;
@@ -124,8 +126,4 @@ export class UpdiProgrammer implements Programmer {
     try { await this.port.writable?.abort(); } catch { /* already aborted */ }
     try { await this.port.close(); } catch { /* already closed */ }
   }
-}
-
-export function webSerialSupported(): boolean {
-  return typeof navigator !== 'undefined' && 'serial' in navigator;
 }

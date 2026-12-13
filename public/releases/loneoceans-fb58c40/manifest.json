@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "tag": "loneoceans-fb58c40",
+  "releaseDate": null,
+  "zip": "scripts/forks/loneoceans.json",
+  "zipSha256": "fa426a71ead31d05cbe54a1dc40692972360adf218d5ef20126bf62ab48441ce",
+  "source": {
+    "release": "https://loneoceans.com/labs/lume/",
+    "tree": "https://github.com/loneoceans/anduril/tree/fb58c4071b5c9afbf64fc10a81d2ee8ddf503f64",
+    "license": "LICENSE"
+  },
+  "layoutOnly": true,
+  "fork": {
+    "id": "loneoceans",
+    "name": "loneoceans/anduril",
+    "commit": "fb58c40"
+  },
+  "entries": [
+    {
+      "name": "fireflies-e12c",
+      "vendor": "fireflies",
+      "modelNumber": "0445",
+      "mcu": "attiny85",
+      "flashable": "isp",
+      "embeddedVersion": "0445.0.fb58c40",
+      "embeddedModelNumber": "0445",
+      "verified": true,
+      "layout": "layouts/fireflies-e12c.json"
+    }
+  ],
+  "modelsWithoutHex": [],
+  "hexWithoutModel": []
+}

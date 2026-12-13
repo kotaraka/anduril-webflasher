@@ -13,6 +13,7 @@ wiring and power, see the [hardware help](https://zeroflow.github.io/anduril-web
 - [Export and import](#export-and-import)
 - [Privacy](#privacy)
 - [ISP lights and the USBasp](#isp-lights-and-the-usbasp)
+- [Flashing from an Android phone](#flashing-from-an-android-phone)
 - [The look](#the-look)
 
 ## The update wizard
@@ -20,7 +21,8 @@ wiring and power, see the [hardware help](https://zeroflow.github.io/anduril-web
 The whole update happens in the **Update a light** frame, in six steps: connect, back up,
 identify, choose firmware, flash, verify.
 
-1. **Connect** to the light through a serial UPDI adapter (Web Serial) or a USBasp (WebUSB).
+1. **Connect** to the light through a serial UPDI adapter (Web Serial; WebUSB on Android) or a
+   USBasp (WebUSB).
 2. **Back up** the whole memory: flash, EEPROM, fuses and user row.
 3. **Identify** the installed firmware from the backup (see below).
 4. **Choose firmware:** the page offers the matching hex from the official release and says
@@ -345,6 +347,25 @@ Browser access to the USBasp needs WebUSB (Chrome, Edge) and, depending on the s
 
 See the [hardware help](https://zeroflow.github.io/anduril-webflasher/hardware.html#usbasp)
 for details.
+
+## Flashing from an Android phone
+
+UPDI lights can be flashed from an Android phone in Chrome with the CH340-based USB UPDI pogo
+adapter (thefreeman's, for example), plugged into the phone over USB OTG: a USB-C to USB-C
+cable or an OTG adapter. "UPDI adapter (serial)" then opens Chrome's USB device list, which
+shows only CH340 adapters. Backup, flashing, verify and settings work as on a computer.
+
+- Only the CH340 works on Android. Adapters with other USB-serial chips (CP2102, FT232,
+  CH9102) are not supported there.
+- Chrome's serial port chooser (Web Serial) on Android lists only Bluetooth devices, never a
+  USB adapter, so the page reaches the adapter over WebUSB instead.
+- An adapter chosen before is reused without the device list, for example after a reload, as
+  long as it stays plugged in. After unplugging it, choose it in the list again: the CH340 has
+  no USB serial number, so Chrome forgets it when it is unplugged.
+- Turn Chrome's "Desktop site" off. With it on, the page does not see Android and offers only
+  Bluetooth devices.
+
+See the [hardware help](https://zeroflow.github.io/anduril-webflasher/hardware.html#android).
 
 ## The look
 

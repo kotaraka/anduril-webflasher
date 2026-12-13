@@ -11,6 +11,7 @@ import { eepromOf, hexOf, layoutOf, lightOf } from './session-helpers';
 import { fixture, unmatchedFlash } from './helpers';
 import { parseIntelHex } from '../src/lib/ihex';
 import { FakeProgrammer as Fake } from '../src/workflow/fake-programmer';
+import { Ch340Port } from '../src/workflow/ch340-port';
 
 const PUBLIC = join(__dirname, '..', 'public');
 const BASE = 'https://catalog.test/awf/';
@@ -719,6 +720,75 @@ describe('read() of a build without release tags (add-commit-version-string 4.4)
     lights.push(new Fake({ mcu: 'attiny1616', flash, eeprom: eepromOf('attiny1616', null) }));
     const el = element();
     const r = await withGesture(() => el.read());
-    expect(r).toMatchObject({ model: '0461', build: '0.7b19a51', mcu: 'attiny1616', layout: null });
+    expect(r).toMatchObject({ model: '0461', build: '0.7b19a51', mcu: 'attiny1616' });
+    // add-fork-layouts: matched by defaults with the fork's layout and name
+    expect(r).toMatchObject({ name: 'fireflies-lume-x1-40w', evidence: 'defaults', layout: { build: { commit: 'e1917f5' } } });
+    // add-fork-layouts 4.2: the read hint names the fork and commit, not a release
+    expect(text(el)).toContain('Its firmware was matched by default values, not by an identical build: 0461 fireflies-lume-x1-40w from loneoceans/anduril, commit 7b19a51.');
+    expect(text(el)).not.toContain('release loneoceans');
+  });
+});
+
+describe('UPDI adapter on Android (add-android-updi-webusb task 2.2)', () => {
+  const CH340 = { vendorId: 0x1a86, productId: 0x7523 };
+  let requestDevice: ReturnType<typeof vi.fn>;
+  let devices: object[];
+  let ports: unknown[];
+
+  beforeEach(() => {
+    devices = [];
+    ports = [];
+    requestDevice = vi.fn(async () => {
+      if (!lights.length) throw Object.assign(new Error('No device selected.'), { name: 'NotFoundError' });
+      return { ...CH340 };
+    });
+    // Android Chrome: Web Serial exists (Bluetooth only) and must never be asked.
+    setNavigator({ serial: { getPorts: async () => granted, requestPort }, usb: { getDevices: async () => devices, requestDevice } });
+    Object.defineProperty(navigator, 'userAgentData', { value: { platform: 'Android' }, configurable: true });
+    testHooks!.makeUpdi = (port) => { ports.push(port); return lights.shift()!; };
+  });
+  afterEach(() => { delete (navigator as { userAgentData?: unknown }).userAgentData; });
+
+  it('opens the CH340 chooser for adapter: updi, never the Web Serial chooser', async () => {
+    lights.push(lightOf('r2026-10-26', 'hank-lume-x1'));
+    const el = element();
+    await expect(withGesture(() => el.read({ adapter: 'updi' }))).resolves.toMatchObject({ model: '0281' });
+    expect(requestDevice).toHaveBeenCalledWith({ filters: [CH340] });
+    expect(requestPort).not.toHaveBeenCalled();
+    expect(ports[0]).toBeInstanceOf(Ch340Port);
+  });
+
+  it('opens the CH340 chooser from the "UPDI adapter (serial)" key', async () => {
+    lights.push(lightOf('r2026-10-26', 'hank-lume-x1'));
+    const el = element();
+    const r = withGesture(() => el.read());
+    // Both keys: on Android the UPDI key is the CH340 over WebUSB, the other the USBasp.
+    await until(() => text(el).includes('Connect the light'));
+    expect(requestDevice).not.toHaveBeenCalled();
+    button(el, 'connect-updi')!.click();
+    await expect(r).resolves.toMatchObject({ model: '0281' });
+    expect(requestDevice).toHaveBeenCalledWith({ filters: [CH340] });
+    expect(requestPort).not.toHaveBeenCalled();
+  });
+
+  it('reuses a single granted CH340 without a chooser', async () => {
+    devices.push({ ...CH340 });
+    lights.push(lightOf('r2026-10-26', 'hank-lume-x1'));
+    const el = element();
+    await expect(withGesture(() => el.read())).resolves.toMatchObject({ model: '0281' });
+    expect(requestDevice).not.toHaveBeenCalled();
+    expect(requestPort).not.toHaveBeenCalled();
+    expect((ports[0] as Ch340Port).device).toBe(devices[0]);
+  });
+
+  it('names WebUSB when an Android browser has none', async () => {
+    setNavigator({ serial: { getPorts: async () => [], requestPort } });
+    const el = element();
+    expect(text(el)).toMatch(/on Android, flashing needs a browser with WebUSB/);
+    expect(button(el, 'connect-updi')).toBeNull();
+    const e = await rejection(withGesture(() => el.read({ adapter: 'updi' })));
+    expect(e.code).toBe('unsupported-browser');
+    expect(e.message).toMatch(/WebUSB/);
+    expect(requestPort).not.toHaveBeenCalled();
   });
 });

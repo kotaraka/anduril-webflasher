@@ -11,9 +11,9 @@
  * hold no matter what the UI does.
  */
 import type { Mcu } from '../lib/mcu';
-import type { EepromLayout, LayoutEvidence, LayoutOnlyEntry, ManifestEntry, ReleaseManifest } from '../lib/manifest';
+import type { AnyReleaseManifest, EepromLayout, ForkOrigin, LayoutEvidence, LayoutOnlyEntry, ManifestEntry, ReleaseManifest } from '../lib/manifest';
 import { matchBuild, type CatalogSource } from '../lib/build-match';
-import { decode, diff, type Change, type Values } from '../lib/settings';
+import { decode, diff, planWrite, type Change, type Values } from '../lib/settings';
 import { writeCheck, writeCheckText } from '../lib/write-check';
 import { writeSettingsBlock } from '../core/settings-write';
 import {
@@ -23,7 +23,7 @@ import {
 import { withFavourite, withoutFavourite, type FavouritesHub } from '../lib/favourites';
 import { unknownBuildIssueUrl } from '../lib/issue-link';
 import { matchFingerprints, type FingerprintMatch } from '../lib/fingerprints';
-import { isBrowserFlashable } from '../lib/manifest';
+import { isBrowserFlashable, sourceLabel } from '../lib/manifest';
 import { extractVersion } from '../lib/version';
 import { sha256Hex } from '../lib/hash';
 import { formatSeen, isZip, mcuFromBackupFileName, readBackupZip, type Backup, type BackupSection } from '../lib/backup';
@@ -117,7 +117,8 @@ export type Phase =
   | { name: 'failed'; target: FlashTarget; kind: 'verify' | 'connection'; error: string }
   /** Settings write (add-eeprom-editor D7). */
   | { name: 'settings-writing'; stage: 'write' | 'verify'; progress: Progress }
-  | { name: 'settings-failed'; kind: 'verify' | 'connection'; error: string };
+  /** `retry`: a "retry write" found no light (retry-settings-write D4). */
+  | { name: 'settings-failed'; kind: 'verify' | 'connection'; error: string; retry?: string };
 
 /** A change waiting for confirmation, with its text by meaning (add-settings-semantics D4). */
 export interface PendingChange extends Change {
@@ -146,13 +147,21 @@ export interface ApplyReport {
 }
 
 /** The settings editor of the session (add-eeprom-editor D7). */
+/** `{ fork }` of a fork manifest, else nothing (add-fork-layouts D5). */
+const forkOf = (m: AnyReleaseManifest): { fork?: ForkOrigin } => ('fork' in m && m.fork ? { fork: m.fork } : {});
+
 export type SettingsState =
   | { kind: 'checking' }
   | {
     kind: 'editable';
     /** A layout-only entry (no hex) when matched by defaults from a layout-only release (add-defaults-match). */
     entry: ManifestEntry | LayoutOnlyEntry;
+    /** Tag of the matched manifest: a key (favourites, unwritten edits), not for display. */
     release: string;
+    /** The match's source for display, as `sourceLabel` names it (add-fork-layouts D5). */
+    source: string;
+    /** Set when the layout comes from a fork (add-fork-layouts D5): the panel then names the fork entry. */
+    fork?: ForkOrigin;
     /** How the build was matched (add-defaults-match D4): `defaults` carries the experimental notice. */
     evidence: LayoutEvidence;
     layout: EepromLayout;
@@ -173,7 +182,7 @@ export type SettingsState =
    * settings are shown by name (when saved), read-only, with the reason and the issue link.
    */
   | {
-    kind: 'blocked'; entry: ManifestEntry | LayoutOnlyEntry; release: string; layout: EepromLayout; eeprom: Uint8Array;
+    kind: 'blocked'; entry: ManifestEntry | LayoutOnlyEntry; release: string; source: string; fork?: ForkOrigin; layout: EepromLayout; eeprom: Uint8Array;
     saved: boolean; current: Values; why: string; issueUrl: string;
   }
   /** `fingerprint`: upstream release hex files the flash equals (add-defaults-match D8), empty for none. */
@@ -227,6 +236,42 @@ function knownModels(manifest: ReleaseManifest | null): ((model: string) => bool
 
 const faultNotice = (text: string): Notice => ({ level: 'fault', text });
 const infoNotice = (text: string): Notice => ({ level: 'info', text });
+
+/**
+ * The edits of a failed settings write, kept in memory for the same light
+ * (keep-settings-edits-after-failed-write D1): put back or discarded after the next backup.
+ */
+interface Unwritten {
+  device: Device;
+  layout: EepromLayout;
+  modelNumber: string;
+  release: string;
+  edited: Values;
+  /** The EEPROM the write was planned from. */
+  before: Uint8Array;
+  /** `before` with every planned write step applied: the EEPROM after a complete write. */
+  after: Uint8Array;
+  /** The (field, element) pairs of the change list the user confirmed (retry-settings-write D3). */
+  confirmed: { field: number; element: number }[];
+  /** The phase the write started from: a retry on the same connection returns to it (D2). */
+  from: Extract<Phase, { name: 'ready' | 'verified' }>;
+  /** The EEPROM read back after the write, when it differed (D2). */
+  readBack?: Uint8Array;
+}
+
+/** What the last `settleUnwritten()` did with the kept edits (retry-settings-write D1). */
+type Settled = 'restored' | 'discarded' | null;
+
+const sameLayout = (a: EepromLayout, b: EepromLayout) =>
+  a.eepStart === b.eepStart && a.size === b.size && a.marker === b.marker && a.fields.length === b.fields.length
+  && a.fields.every((f, i) => { const g = b.fields[i]; return f.name === g.name && f.type === g.type && f.offset === g.offset && f.count === g.count; });
+
+const UNWRITTEN_DISCARDED = 'The changes that were not written were discarded:';
+export const UNWRITTEN_REASONS = {
+  otherLight: 'another light is connected.',
+  unconfirmed: 'the light could not be confirmed as the one the write was meant for.',
+  otherLayout: 'the settings layout of the light differs.',
+} as const;
 
 export interface LibraryView {
   /** The stored chip; null until its first backup is stored. */
@@ -313,6 +358,10 @@ export class Workflow {
   private pendingImage: Uint8Array | null = null;
   /** Identifies the latest settings check; an older one that finishes later is dropped (add-settings-after-flash D2). */
   private settingsToken = 0;
+  /** The edits of a failed settings write (keep-settings-edits-after-failed-write D1); not in `State`. */
+  private unwritten: Unwritten | null = null;
+  /** Outcome of the last `settleUnwritten()`; a retry resets it before it starts (retry-settings-write D1). */
+  private settled: Settled = null;
 
   constructor(private deps: WorkflowDeps) {
     if (deps.favourites) {
@@ -468,7 +517,12 @@ export class Workflow {
       }
       // A different chip, or one whose identity cannot be confirmed, starts a new session.
       const noSerial = MEMORY_MAPS[mcu].serial ? SERIAL_UNREADABLE_NOTICE : ISP_NO_SERIAL_NOTICE;
-      const text = [hadSession ? DIFFERENT_LIGHT_NOTICE : null, serial ? null : noSerial]
+      // After a failed settings write the same light also starts a new session: it is not "a different
+      // light" when signature and serial match, or (no serial) the signature matches; the kept edits
+      // then decide by the EEPROM (keep-settings-edits-after-failed-write D3).
+      const sameAfterFailedWrite = settingsUnknown && !!previous && previous.mcu === mcu && previous.signature === signature
+        && (serial === null || previous.serial === null || previous.serial === serial);
+      const text = [hadSession && !sameAfterFailedWrite ? DIFFERENT_LIGHT_NOTICE : null, serial ? null : noSerial]
         .filter(Boolean).join(' ');
       const notice = text ? infoNotice(text) : null;
       this.set({ ...this.resetSession(), recovery, device, notice, phase: { name: 'connected' } });
@@ -510,6 +564,7 @@ export class Workflow {
     this.require(!this.busy(), 'Busy');
     if (this.prog) await this.prog.disconnect().catch(() => undefined);
     this.prog = null;
+    this.unwritten = null;
     this.set({ ...this.resetSession(), phase: { name: 'disconnected' }, notice: null });
   }
 
@@ -564,8 +619,10 @@ export class Workflow {
     });
     // After a failed write the flash is half-written: its backup must not join the stored states (D4).
     if (!this.s.recovery) await this.store({ backup });
-    if (backup.flashEmpty) this.set({ settings: null });
-    else await this.checkSettings({ flash: backup.sections.flash.data, versionString: backup.versionString, eeprom: backup.sections.eeprom.data });
+    if (backup.flashEmpty) {
+      this.set({ settings: null });
+      this.settleUnwritten(null, backup.sections.eeprom.data);
+    } else await this.checkSettings({ flash: backup.sections.flash.data, versionString: backup.versionString, eeprom: backup.sections.eeprom.data });
   }
 
   // ---- settings editor (add-eeprom-editor D4, D5, D7) ----
@@ -607,13 +664,13 @@ export class Workflow {
       if (m.kind === 'matched' && fits && !fits.writable) {
         const { saved, values } = decode(m.layout, eeprom);
         settings = {
-          kind: 'blocked', entry: m.entry, release: m.manifest.tag, layout: m.layout, eeprom, saved, current: values,
+          kind: 'blocked', entry: m.entry, release: m.manifest.tag, source: sourceLabel(m.manifest), ...forkOf(m.manifest), layout: m.layout, eeprom, saved, current: values,
           why: writeCheckText(fits), issueUrl: issueUrl(await fingerprint()),
         };
       } else if (m.kind === 'matched') {
         const { saved, values } = decode(m.layout, eeprom);
         settings = {
-          kind: 'editable', entry: m.entry, release: m.manifest.tag, evidence: m.evidence, layout: m.layout, eeprom, saved, current: values,
+          kind: 'editable', entry: m.entry, release: m.manifest.tag, source: sourceLabel(m.manifest), ...forkOf(m.manifest), evidence: m.evidence, layout: m.layout, eeprom, saved, current: values,
           inputs: values.map((v) => v.map(String)), confirming: null,
         };
       } else if (afterFlash) {
@@ -627,7 +684,57 @@ export class Workflow {
       settings = { kind: 'error', message: `The firmware catalog could not be checked (${(e as Error).message}).` };
     }
     // The session may have moved on (another light, a flash write) while the catalog loaded.
-    if (token === this.settingsToken && this.s.backup === backup) this.set({ settings });
+    if (token === this.settingsToken && this.s.backup === backup) {
+      this.set({ settings });
+      this.settleUnwritten(settings, eeprom);
+    }
+  }
+
+  /**
+   * After the first backup following a failed settings write: put its edits back as pending edits
+   * when the light and its settings layout are the same, else discard them with the reason
+   * (keep-settings-edits-after-failed-write D2, D3). `now` is the EEPROM just read.
+   */
+  private settleUnwritten(settings: SettingsState | null, now: Uint8Array): void {
+    const u = this.unwritten;
+    const device = this.s.device;
+    if (!u || !device) return;
+    this.unwritten = null;
+    this.settled = 'discarded';
+    let reason: string | null = null;
+    if (device.signature !== u.device.signature || device.mcu !== u.device.mcu
+      || (device.serial !== null && u.device.serial !== null && device.serial !== u.device.serial)) {
+      reason = UNWRITTEN_REASONS.otherLight;
+    } else if (device.serial === null || u.device.serial === null) {
+      // No serial number (ISP): every byte is either from before the write or the one being written.
+      const same = now.length === u.before.length && now.every((b, i) => b === u.before[i] || b === u.after[i]);
+      if (!same) reason = UNWRITTEN_REASONS.unconfirmed;
+    }
+    if (!reason && (settings?.kind !== 'editable' || settings.entry.modelNumber !== u.modelNumber
+      || settings.release !== u.release || !sameLayout(settings.layout, u.layout))) {
+      reason = UNWRITTEN_REASONS.otherLayout;
+    }
+    if (reason || settings?.kind !== 'editable') {
+      this.addInfo(`${UNWRITTEN_DISCARDED} ${reason ?? UNWRITTEN_REASONS.otherLayout}`);
+      return;
+    }
+    const n = diff(settings.layout, settings.current, u.edited).length;
+    this.settled = 'restored';
+    this.set({ settings: { ...settings, inputs: u.edited.map((v) => v.map(String)), confirming: null, applied: null } });
+    this.addInfo(n === 0
+      ? 'The changes of the failed write are already on the light.'
+      : `${n} ${n === 1 ? 'change that was' : 'changes that were'} not written ${n === 1 ? 'is' : 'are'} back in the editor. Review ${n === 1 ? 'it' : 'them'} and write again.`);
+  }
+
+  /** Test hook: edits of a failed settings write are kept (keep-settings-edits-after-failed-write D4). */
+  get hasUnwrittenEdits(): boolean {
+    return this.unwritten !== null;
+  }
+
+  /** Add an information to the notice line, after an information already shown. */
+  private addInfo(text: string): void {
+    const n = this.s.notice;
+    this.set({ notice: infoNotice(n?.level === 'info' ? `${n.text} ${text}` : text) });
   }
 
   private discardEdits(st: SettingsState | null): SettingsState | null {
@@ -762,6 +869,63 @@ export class Workflow {
 
   /** Write the confirmed changes, then read back and compare (add-eeprom-editor D5, D7). */
   async writeSettings(): Promise<void> {
+    await this.runSettingsWrite(null, 0);
+  }
+
+  /**
+   * Retry a failed settings write in one press (retry-settings-write D1–D4): after a read-back that
+   * differs on the same connection, write again planned against that read-back; else reconnect,
+   * read a new backup and write only when the kept edits were put back. No second confirmation.
+   */
+  async retrySettingsWrite(choice?: AdapterChoice): Promise<void> {
+    const failed = this.s.phase;
+    this.require(failed.name === 'settings-failed' && !!this.unwritten, 'Nothing to retry');
+    const u = this.unwritten!;
+    this.settled = null;
+    if (failed.name === 'settings-failed' && failed.kind === 'verify' && u.readBack && this.prog) {
+      // D2: the connection never closed; the read-back is what the light holds.
+      const st = this.editable();
+      const { saved, values } = decode(st.layout, u.readBack);
+      this.unwritten = null;
+      this.set({
+        phase: u.from, notice: null,
+        settings: { ...st, eeprom: u.readBack.slice(), saved, current: values, inputs: u.edited.map((v) => v.map(String)), confirming: null, applied: null },
+      });
+    } else {
+      await this.connect(choice);
+      if (this.s.phase.name === 'connected') await this.backup();
+      if (this.s.phase.name === 'no-device') {
+        // D4: no session reset happened; the backup and the kept edits stay.
+        const error = this.s.phase.error;
+        this.set({
+          phase: {
+            name: 'settings-failed', kind: 'connection', error: failed.name === 'settings-failed' ? failed.error : '',
+            retry: `No light answered on the adapter (${error}). Check the contact and press "retry write" again.`,
+          },
+        });
+        return;
+      }
+      // Discarded, or the backup or catalog check did not finish: nothing is written.
+      if (this.settled !== 'restored' || this.s.phase.name !== 'ready') return;
+    }
+    // D3: what is already on the light, and what is left to write.
+    const st = this.editable();
+    const edited = this.editedValues();
+    if (!edited) return;
+    const already = u.confirmed.filter(({ field, element }) => st.current[field][element] === edited[field][element]).length;
+    if (this.settingsChanges().length === 0) {
+      this.set({ notice: infoNotice('All changes are already on the light. The light starts with them after it is disconnected.') });
+      return;
+    }
+    this.reviewSettings();
+    await this.runSettingsWrite(u.confirmed, already);
+  }
+
+  /**
+   * The write of `writeSettings()`. A retry passes the change list the user confirmed first (kept
+   * if this write fails too) and how many of its changes were already on the light.
+   */
+  private async runSettingsWrite(confirmedFirst: Unwritten['confirmed'] | null, already: number): Promise<void> {
     const st = this.editable();
     this.require(!!st.confirming, 'Confirm the changes first');
     this.require(this.settingsWritable() && !!this.prog && !!this.s.device && !!this.s.backup, 'Not ready');
@@ -769,12 +933,24 @@ export class Workflow {
     const from = this.s.phase as Extract<Phase, { name: 'ready' | 'verified' }>;
     const edited = this.editedValues()!;
     const prog = this.prog!;
-    const mcu = this.s.device!.mcu;
+    const device = this.s.device!;
+    const mcu = device.mcu;
+    // Keep the edits for the same light in case the write fails (keep-settings-edits-after-failed-write D1).
+    const confirmed = confirmedFirst ?? st.confirming!.map((c) => ({ field: st.layout.fields.indexOf(c.field), element: c.index }));
+    const keep = (readBack?: Uint8Array) => {
+      const after = st.eeprom.slice();
+      for (const step of planWrite(st.layout, st.eeprom, edited, MEMORY_MAPS[mcu].eepromPageSize).steps) after.set(step.bytes, step.offset);
+      this.unwritten = {
+        device, layout: st.layout, modelNumber: st.entry.modelNumber, release: st.release, edited, before: st.eeprom.slice(), after,
+        confirmed, from, ...(readBack ? { readBack } : {}),
+      };
+    };
     try {
       const result = await writeSettingsBlock(prog, mcu, st.layout, st.eeprom, edited, (stage, done, total) =>
         this.set({ phase: { name: 'settings-writing', stage, progress: { done, total } } }));
       const readBack = result.readBack;
       if (!result.ok) {
+        keep(readBack);
         this.set({
           phase: { name: 'settings-failed', kind: 'verify', error: `The settings read back differ from what was written, first at ${result.field}. The settings from before the write are in the backup taken before it.` },
           settings: { ...st, confirming: null },
@@ -782,12 +958,17 @@ export class Workflow {
         return;
       }
       const decoded = decode(st.layout, readBack);
+      this.unwritten = null;
+      const n = st.confirming!.length;
+      const plural = (k: number) => `${k} ${k === 1 ? 'change' : 'changes'}`;
+      const before = already > 0 ? ` ${plural(already)} ${already === 1 ? 'was' : 'were'} already on the light from the failed attempt.` : '';
       this.set({
         phase: from,
         settings: { ...st, eeprom: readBack, saved: decoded.saved, current: decoded.values, inputs: decoded.values.map((v) => v.map(String)), confirming: null, applied: null },
-        notice: infoNotice(`Settings written and verified (${st.confirming!.length} ${st.confirming!.length === 1 ? 'change' : 'changes'}). The light starts with them after it is disconnected.`),
+        notice: infoNotice(`Settings written and verified (${plural(n)}).${before} The light starts with them after it is disconnected.`),
       });
     } catch (e) {
+      keep();
       this.set({
         phase: { name: 'settings-failed', kind: 'connection', error: `The connection was lost while writing settings (${(e as Error).message}). Reconnect the light; the settings from before the write are in the backup taken before it.` },
         settings: { ...st, confirming: null },
@@ -1089,6 +1270,7 @@ export class Workflow {
     // After a flash write the backup no longer describes the light: the settings are read again
     // after the verify (add-settings-after-flash D1); a check still running is dropped.
     this.settingsToken++;
+    this.unwritten = null;
     this.set({ settings: null });
     const map = MEMORY_MAPS[this.s.device!.mcu];
     const flash = map.regions.flash;

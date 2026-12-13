@@ -44,6 +44,8 @@ export interface WizardOptions {
   serialSupported: boolean;
   /** WebUSB, for a USBasp (ISP lights). */
   usbSupported?: boolean;
+  /** Android: the UPDI adapter is reached over WebUSB (add-android-updi-webusb D2). */
+  android?: boolean;
   /** Browser platform, for the USBasp driver note. */
   platform?: string;
   /** The one granted, plugged-in adapter that "connect" reuses without a chooser (design D1). */
@@ -81,8 +83,6 @@ export class WizardView {
   private drag: DragHandle | null = null;
   /** The adapter a "connect" reuses without a chooser; null: offer both adapter keys. */
   private reuse: 'updi' | 'usbasp' | null = null;
-  /** The adapter of the last connect, for "try again" and "reconnect". */
-  private lastChoice: AdapterChoice | undefined;
 
   constructor(private root: HTMLElement, private wf: Workflow, private opts: WizardOptions) {
     const pointerDown = trackPointer(root);
@@ -174,8 +174,7 @@ export class WizardView {
     this.render(this.wf.state);
   }
 
-  private connect(choice: AdapterChoice | undefined): Promise<void> {
-    this.lastChoice = choice;
+  private connect(choice: AdapterChoice): Promise<void> {
     return this.run(async () => {
       await this.wf.connect(choice);
       await this.refreshGranted();
@@ -193,8 +192,10 @@ export class WizardView {
   private act(action: string): Promise<void> {
     const wf = this.wf;
     switch (action) {
-      case 'connect': return this.connect(this.lastChoice ?? (this.reuse ? 'auto' : undefined));
-      case 'connect-auto': return this.connect('auto');
+      // Reconnect, try again and the one-press key reopen the adapter opened last; with none
+      // opened yet, 'last' is 'auto'. Only the two adapter keys open a chooser (reopen-last-adapter D3).
+      case 'connect': return this.connect('last');
+      case 'connect-auto': return this.connect('last');
       case 'connect-updi': return this.connect('updi');
       case 'connect-usbasp': return this.connect('usbasp');
       case 'start-over': return this.run(() => this.startOver());
@@ -215,6 +216,11 @@ export class WizardView {
       case 'reset-settings': return this.run(() => wf.resetSettingsEdits());
       case 'apply-favourites': return this.run(() => wf.applyFavourites());
       case 'write-settings': return this.run(() => wf.writeSettings());
+      // One press: reconnect if needed, back up, write without a second review (retry-settings-write D1).
+      case 'retry-settings': return this.run(async () => {
+        await wf.retrySettingsWrite('last');
+        await this.refreshGranted();
+      });
       default: return Promise.resolve();
     }
   }
@@ -334,6 +340,10 @@ export class WizardView {
 
   private body(s: State): Raw {
     const p = s.phase;
+    if (!this.opts.serialSupported && !this.opts.usbSupported && this.opts.android) {
+      return html`<h3>Flashing on Android needs a browser with WebUSB (e.g. Chrome)</h3>
+        <p>This browser has no WebUSB, so it cannot talk to the adapter. The catalog below works in any browser: download a hex there and flash it from a computer.</p>`;
+    }
     if (!this.opts.serialSupported && !this.opts.usbSupported) {
       return html`<h3>Flashing needs a browser with Web Serial (e.g. Chrome, Edge, recent Firefox)</h3>
         <p>This browser has no Web Serial, so it cannot talk to the light. The catalog below works in any browser: download a hex there and flash it with avrdude.</p>`;
@@ -459,6 +469,14 @@ export class WizardView {
         d.modelName = id.entry.name;
         d.vendor = id.entry.vendor;
       }
+    }
+    // A fork layout names the firmware better than the release entry of the same model number
+    // (add-fork-layouts D5); it also names a fork-only model number.
+    const st = s.settings;
+    if ((st?.kind === 'editable' || st?.kind === 'blocked') && st.fork && (d.modelNumber === undefined || d.modelNumber === st.entry.modelNumber)) {
+      d.modelNumber = st.entry.modelNumber;
+      d.modelName = st.entry.name;
+      d.vendor = st.entry.vendor;
     }
     return d;
   }
@@ -591,10 +609,16 @@ export class WizardView {
     const safe = s.zipSaved || keptInBrowser(s);
     return html`<div class="result bad" role="alert" data-focus><h3><span class="lamp fault" aria-hidden="true"></span>${p.kind === 'verify' ? 'Settings write failed' : 'Writing settings was interrupted'}</h3>
       <p>${p.error}</p>
-      <p>The settings on the light are now not known. Reconnect: the page reads a new backup and shows the settings as they are.
+      ${p.retry ? html`<p><strong>${p.retry}</strong></p>` : ''}
+      <p>The settings on the light are now not known. Your changes are kept.
+        ${p.kind === 'verify'
+          ? '"Retry write" writes again on this connection what still differs, without another review.'
+          : '"Retry write" reconnects the same light, reads a new backup and writes what is still missing, without another review.'}
+        "Reconnect" reads a new backup and puts your changes back in the editor, to review them first.
         ${safe ? (keptInBrowser(s) ? 'The backup from before the write stays in this browser.' : 'The backup from before the write is in the ZIP you saved.')
           : html`<strong>The backup from before the write is not kept in this browser.</strong> Save it as a ZIP first.`}</p>
-      <p class="actions">${safe ? '' : html`${key('save ZIP', 'download-backup', 'primary')} `}${key('reconnect', 'connect', safe ? 'primary' : 'plain')}</p></div>`;
+      <p class="actions">${safe ? '' : html`${key('save ZIP', 'download-backup', 'primary')} `}${key('retry write', 'retry-settings', safe ? 'primary' : 'plain')}
+        ${key('reconnect', 'connect')}</p></div>`;
   }
 
   private result(s: State): Raw {

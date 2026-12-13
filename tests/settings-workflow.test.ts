@@ -140,7 +140,13 @@ describe('settings editor in the workflow (add-eeprom-editor 4.1, 4.2)', () => {
     const before = wf.state.backup;
     await wf.connect();
     expect(wf.state.backup).not.toBe(before);
-    expect(editable(wf.state.settings).inputs[idx('ramp_ceils')][0]).toBe('130');
+    // the edit of the failed write is back as a pending edit (keep-settings-edits-after-failed-write)
+    const st = editable(wf.state.settings);
+    expect(st.current[idx('ramp_ceils')][0]).toBe(130);
+    expect(st.inputs[idx('ramp_ceils')][0]).toBe('120');
+    expect(wf.settingsChanges().map((c) => c.label)).toEqual(['ramp_ceils[0]']);
+    expect(wf.state.notice?.text).toMatch(/1 change that was not written is back in the editor/);
+    expect(wf.state.notice?.text).not.toMatch(/different light/);
   });
 
   it('discards edits on a reconnect to the same chip', async () => {
@@ -150,6 +156,341 @@ describe('settings editor in the workflow (add-eeprom-editor 4.1, 4.2)', () => {
     expect(editable(wf.state.settings).inputs[idx('ramp_ceils')][0]).toBe('130');
   });
 
+});
+
+describe('edits of a failed settings write (keep-settings-edits-after-failed-write 1.1, 2.1-2.3)', () => {
+  const SERIAL = '0102030405060708090a0b0c0d0e0f10';
+  /** A workflow whose light can be swapped for another fake between connects. */
+  async function swappable(opts: FakeOptions) {
+    const h = { fake: new FakeProgrammer(opts) };
+    const wf = new Workflow({ programmer: async () => h.fake, loadHex: async (e) => image(e), autoBackup: true, catalog });
+    wf.setManifest(manifest);
+    await wf.connect();
+    return { wf, h };
+  }
+  const updi = () => swappable({ mcu: 'avr32dd20', flash: image(LUME), eeprom: savedEeprom(), serial: SERIAL });
+  async function failWrite(wf: Workflow, edits: [string, number, string][]) {
+    for (const [name, el, v] of edits) wf.editSetting(idx(name), el, v);
+    wf.reviewSettings();
+    await wf.writeSettings();
+    expect(wf.state.phase.name).toBe('settings-failed');
+  }
+
+  it('puts the edits back after a read-back that differs, on the same UPDI light', async () => {
+    const { wf, h } = await updi();
+    h.fake.corruptEepromWrites = true;
+    await failWrite(wf, [['ramp_ceils', 0, '120']]);
+    expect(wf.hasUnwrittenEdits).toBe(true);
+    h.fake.corruptEepromWrites = false;
+    await wf.connect();
+    expect(wf.hasUnwrittenEdits).toBe(false);
+    expect(editable(wf.state.settings).inputs[idx('ramp_ceils')][0]).toBe('120');
+    expect(wf.settingsChanges().map((c) => c.label)).toEqual(['ramp_ceils[0]']);
+  });
+
+  it('discards the edits on a light with another serial number', async () => {
+    const { wf, h } = await updi();
+    h.fake.failEepromWriteAfter = 0;
+    await failWrite(wf, [['ramp_ceils', 0, '120']]);
+    h.fake = new FakeProgrammer({ mcu: 'avr32dd20', flash: image(LUME), eeprom: savedEeprom(), serial: '1102030405060708090a0b0c0d0e0f10' });
+    await wf.connect();
+    expect(editable(wf.state.settings).inputs[idx('ramp_ceils')][0]).toBe('130');
+    expect(wf.settingsChanges()).toEqual([]);
+    expect(wf.state.notice?.text).toMatch(/changes that were not written were discarded: another light is connected/);
+    expect(wf.state.notice?.text).toMatch(/A different light is connected/);
+  });
+
+  it('lists only the changes not yet on the light when some were written', async () => {
+    const { wf, h } = await updi();
+    h.fake.failEepromWriteAfter = 1;
+    await failWrite(wf, [['ramp_ceils', 0, '120'], ['ramp_ceils', 2, '100']]);
+    expect(h.fake.eepromWrites).toHaveLength(1);
+    await wf.connect();
+    const st = editable(wf.state.settings);
+    expect(st.inputs[idx('ramp_ceils')]).toEqual(['120', '130', '100']);
+    expect(wf.settingsChanges()).toHaveLength(1);
+    expect(wf.state.notice?.text).toMatch(/1 change that was not written is back/);
+  });
+
+  it('start over before reconnecting discards the edits', async () => {
+    const { wf, h } = await updi();
+    h.fake.failEepromWriteAfter = 0;
+    await failWrite(wf, [['ramp_ceils', 0, '120']]);
+    await wf.startOver();
+    expect(wf.hasUnwrittenEdits).toBe(false);
+    await wf.connect();
+    expect(editable(wf.state.settings).inputs[idx('ramp_ceils')][0]).toBe('130');
+    expect(wf.state.notice?.text ?? '').not.toMatch(/not written/);
+  });
+
+  it('a flash write discards the edits (locked path, where no backup settles them)', async () => {
+    const { wf, h } = await updi();
+    h.fake.failEepromWriteAfter = 0;
+    await failWrite(wf, [['ramp_ceils', 0, '120']]);
+    expect(wf.hasUnwrittenEdits).toBe(true);
+    h.fake = new FakeProgrammer({ mcu: 'avr32dd20', flash: image(LUME), eeprom: savedEeprom(), serial: SERIAL, locked: true });
+    await wf.connect();
+    expect(wf.state.phase.name).toBe('locked');
+    expect(wf.hasUnwrittenEdits).toBe(true);
+    await wf.confirmEraseLocked();
+    wf.select(LUME);
+    await wf.flash();
+    expect(wf.state.phase.name).toBe('verified');
+    expect(wf.hasUnwrittenEdits).toBe(false);
+  });
+
+  it('discards the edits when the light is no longer matched to the layout', async () => {
+    const { wf, h } = await updi();
+    h.fake.failEepromWriteAfter = 0;
+    await failWrite(wf, [['ramp_ceils', 0, '120']]);
+    h.fake = new FakeProgrammer({ mcu: 'avr32dd20', flash: unmatchedFlash(image(LUME)), eeprom: h.fake.region('eeprom'), serial: SERIAL });
+    await wf.connect();
+    expect(wf.state.settings?.kind).not.toBe('editable');
+    expect(wf.state.notice?.text).toMatch(/discarded: the settings layout of the light differs/);
+  });
+
+  describe('ISP light (no serial number)', () => {
+    const isp = manifest.entries.find((e) => e.mcu === 'attiny85' && e.layout)!;
+    const ispLayout = json<EepromLayout>(`releases/r2026-10-26/${isp.layout}`);
+    const ceil = ispLayout.fields.findIndex((f) => f.name === 'ramp_ceils');
+    const ispEeprom = () => {
+      const e = new Uint8Array(MEMORY_MAPS.attiny85.regions.eeprom.size).fill(0xff);
+      e[0] = 0xa5;
+      e.set(defaultsOf(ispLayout), 1);
+      return e;
+    };
+    async function failedIsp(set: (fake: FakeProgrammer) => void) {
+      const r = await swappable({ mcu: 'attiny85', flash: image(isp), eeprom: ispEeprom() });
+      const cur = editable(r.wf.state.settings).current[ceil];
+      set(r.h.fake);
+      r.wf.editSetting(ceil, 0, String(cur[0] - 1));
+      r.wf.editSetting(ceil, 2, String(cur[2] - 1));
+      r.wf.reviewSettings();
+      await r.wf.writeSettings();
+      expect(r.wf.state.phase.name).toBe('settings-failed');
+      return { ...r, cur };
+    }
+
+    it('puts the edits back after a lost connection when every byte is old or new', async () => {
+      const { wf, cur } = await failedIsp((f) => { f.failEepromWriteAfter = 1; });
+      await wf.connect();
+      expect(editable(wf.state.settings).inputs[ceil]).toEqual([String(cur[0] - 1), String(cur[1]), String(cur[2] - 1)]);
+      expect(wf.settingsChanges()).toHaveLength(1);
+      expect(wf.state.notice?.text).toMatch(/back in the editor/);
+      expect(wf.state.notice?.text).not.toMatch(/different light/);
+    });
+
+    it('discards the edits when another byte of the EEPROM changed', async () => {
+      const { wf, h } = await failedIsp((f) => { f.failEepromWriteAfter = 1; });
+      const e = h.fake.region('eeprom');
+      e[e.length - 1] ^= 0x55;
+      h.fake = new FakeProgrammer({ mcu: 'attiny85', flash: image(isp), eeprom: e });
+      await wf.connect();
+      expect(wf.settingsChanges()).toEqual([]);
+      expect(wf.state.notice?.text).toMatch(/discarded: the light could not be confirmed as the one the write was meant for/);
+    });
+
+    it('discards the edits after a read-back that differs (a byte neither old nor new)', async () => {
+      const { wf, h } = await failedIsp((f) => { f.corruptEepromWrites = true; });
+      h.fake.corruptEepromWrites = false;
+      await wf.connect();
+      expect(wf.settingsChanges()).toEqual([]);
+      expect(wf.state.notice?.text).toMatch(/could not be confirmed/);
+    });
+  });
+});
+
+describe('one-press retry of a failed settings write (retry-settings-write 1.2-1.5)', () => {
+  const SERIAL = '0102030405060708090a0b0c0d0e0f10';
+  async function swappable(opts: FakeOptions, autoBackup = true) {
+    const h = { fake: new FakeProgrammer(opts) };
+    const wf = new Workflow({ programmer: async () => h.fake, loadHex: async (e) => image(e), autoBackup, catalog });
+    wf.setManifest(manifest);
+    await wf.connect();
+    if (!autoBackup) await wf.backup();
+    return { wf, h };
+  }
+  const updi = (autoBackup = true) => swappable({ mcu: 'avr32dd20', flash: image(LUME), eeprom: savedEeprom(), serial: SERIAL }, autoBackup);
+  async function failWrite(wf: Workflow, edits: [string, number, string][]) {
+    for (const [name, el, v] of edits) wf.editSetting(idx(name), el, v);
+    wf.reviewSettings();
+    await wf.writeSettings();
+    expect(wf.state.phase.name).toBe('settings-failed');
+  }
+  const connects = (f: FakeProgrammer) => f.log.filter((l) => l === 'connect').length;
+
+  it('after a lost connection: one press reconnects, backs up, writes and verifies', async () => {
+    for (const autoBackup of [true, false]) {
+      const { wf, h } = await updi(autoBackup);
+      h.fake.failEepromWriteAfter = 0;
+      await failWrite(wf, [['ramp_ceils', 0, '120']]);
+      const before = wf.state.backup;
+      await wf.retrySettingsWrite('last');
+      expect(wf.state.phase.name).toBe('ready');
+      expect(wf.state.backup).not.toBe(before);
+      const st = editable(wf.state.settings);
+      expect(st.current[idx('ramp_ceils')][0]).toBe(120);
+      expect(st.confirming).toBeNull();
+      expect(h.fake.eepromWrites).toEqual(['6:1']);
+      expect(wf.state.notice?.text).toMatch(/^Settings written and verified \(1 change\)\. The light starts/);
+      expect(wf.hasUnwrittenEdits).toBe(false);
+    }
+  });
+
+  it('writes nothing when another light answers', async () => {
+    const { wf, h } = await updi();
+    h.fake.failEepromWriteAfter = 0;
+    await failWrite(wf, [['ramp_ceils', 0, '120']]);
+    h.fake = new FakeProgrammer({ mcu: 'avr32dd20', flash: image(LUME), eeprom: savedEeprom(), serial: '1102030405060708090a0b0c0d0e0f10' });
+    await wf.retrySettingsWrite('last');
+    expect(h.fake.eepromWrites).toEqual([]);
+    expect(wf.state.phase.name).toBe('ready');
+    expect(editable(wf.state.settings).current[idx('ramp_ceils')][0]).toBe(130);
+    expect(wf.settingsChanges()).toEqual([]);
+    expect(wf.state.notice?.text).toMatch(/discarded: another light is connected/);
+  });
+
+  describe('ISP light (attiny85)', () => {
+    const isp = manifest.entries.find((e) => e.mcu === 'attiny85' && e.layout)!;
+    const ispLayout = json<EepromLayout>(`releases/r2026-10-26/${isp.layout}`);
+    const ceil = ispLayout.fields.findIndex((f) => f.name === 'ramp_ceils');
+    const ispEeprom = () => {
+      const e = new Uint8Array(MEMORY_MAPS.attiny85.regions.eeprom.size).fill(0xff);
+      e[0] = 0xa5;
+      e.set(defaultsOf(ispLayout), 1);
+      return e;
+    };
+    async function failedIsp(set: (fake: FakeProgrammer) => void) {
+      const r = await swappable({ mcu: 'attiny85', flash: image(isp), eeprom: ispEeprom() });
+      const cur = editable(r.wf.state.settings).current[ceil];
+      set(r.h.fake);
+      r.wf.editSetting(ceil, 0, String(cur[0] - 1));
+      r.wf.reviewSettings();
+      await r.wf.writeSettings();
+      expect(r.wf.state.phase.name).toBe('settings-failed');
+      return { ...r, cur };
+    }
+
+    it('writes nothing when the EEPROM changed elsewhere', async () => {
+      const { wf, h } = await failedIsp((f) => { f.failEepromWriteAfter = 0; });
+      const e = h.fake.region('eeprom');
+      e[e.length - 1] ^= 0x55;
+      h.fake = new FakeProgrammer({ mcu: 'attiny85', flash: image(isp), eeprom: e });
+      await wf.retrySettingsWrite('last');
+      expect(h.fake.eepromWrites).toEqual([]);
+      expect(wf.settingsChanges()).toEqual([]);
+      expect(wf.state.notice?.text).toMatch(/could not be confirmed/);
+    });
+
+    it('after a read-back that differs: writes again on the same connection', async () => {
+      const { wf, h, cur } = await failedIsp((f) => { f.corruptEepromWrites = true; });
+      const backup = wf.state.backup;
+      h.fake.corruptEepromWrites = false;
+      const n = connects(h.fake);
+      await wf.retrySettingsWrite('last');
+      expect(connects(h.fake)).toBe(n);
+      expect(wf.state.phase.name).toBe('ready');
+      expect(wf.state.backup).toBe(backup);
+      expect(editable(wf.state.settings).current[ceil][0]).toBe(cur[0] - 1);
+      expect(wf.state.notice?.text).toMatch(/written and verified \(1 change\)/);
+    });
+  });
+
+  it('after a read-back that differs: no reconnect, same session backup', async () => {
+    const { wf, h } = await updi();
+    h.fake.corruptEepromWrites = true;
+    await failWrite(wf, [['ramp_ceils', 0, '120']]);
+    const backup = wf.state.backup;
+    h.fake.corruptEepromWrites = false;
+    const n = connects(h.fake);
+    await wf.retrySettingsWrite('last');
+    expect(connects(h.fake)).toBe(n);
+    expect(h.fake.eepromWrites).toEqual(['6:1', '6:1']);
+    expect(wf.state.phase.name).toBe('ready');
+    expect(wf.state.backup).toBe(backup);
+    expect(editable(wf.state.settings).current[idx('ramp_ceils')][0]).toBe(120);
+    expect(wf.state.notice?.text).toMatch(/Settings written and verified \(1 change\)/);
+    expect(wf.state.notice?.text).not.toMatch(/already on the light/);
+  });
+
+  it('after a read-back that differs on a write after a flash: returns to the flash result', async () => {
+    const { wf, h } = await updi();
+    await wf.restoreSessionBackup();
+    const verified = wf.state.phase;
+    expect(verified.name).toBe('verified');
+    h.fake.corruptEepromWrites = true;
+    await failWrite(wf, [['ramp_ceils', 0, '120']]);
+    h.fake.corruptEepromWrites = false;
+    await wf.retrySettingsWrite('last');
+    expect(wf.state.phase).toBe(verified);
+    const st = editable(wf.state.settings);
+    expect(st.saved).toBe(true);
+    expect(st.current[idx('ramp_ceils')][0]).toBe(120);
+    expect(wf.state.notice?.text).toMatch(/Settings written and verified/);
+  });
+
+  it('counts the changes that were already on the light', async () => {
+    const { wf, h } = await updi();
+    h.fake.failEepromWriteAfter = 2;
+    await failWrite(wf, [['ramp_ceils', 0, '120'], ['ramp_ceils', 2, '100'], ['autolock_time', 0, '10']]);
+    expect(h.fake.eepromWrites).toHaveLength(2);
+    await wf.retrySettingsWrite('last');
+    expect(h.fake.eepromWrites).toHaveLength(3);
+    expect(wf.state.phase.name).toBe('ready');
+    expect(editable(wf.state.settings).current[idx('autolock_time')][0]).toBe(10);
+    expect(wf.state.notice?.text).toMatch(/Settings written and verified \(1 change\)\. 2 changes were already on the light from the failed attempt\./);
+  });
+
+  it('writes nothing when every change landed and only the read-back was lost', async () => {
+    const { wf, h } = await updi();
+    h.fake.failReadAfter = 0;
+    await failWrite(wf, [['ramp_ceils', 0, '120']]);
+    expect(wf.state.phase).toMatchObject({ kind: 'connection' });
+    await wf.retrySettingsWrite('last');
+    expect(h.fake.eepromWrites).toEqual(['6:1']);
+    expect(wf.state.phase.name).toBe('ready');
+    expect(editable(wf.state.settings).current[idx('ramp_ceils')][0]).toBe(120);
+    expect(wf.settingsChanges()).toEqual([]);
+    expect(wf.state.notice?.text).toMatch(/^All changes are already on the light\./);
+  });
+
+  it('no light on the retry: stays on the failed-write result, and a second press writes', async () => {
+    const { wf, h } = await updi();
+    h.fake.failEepromWriteAfter = 0;
+    await failWrite(wf, [['ramp_ceils', 0, '120']]);
+    const backup = wf.state.backup;
+    const settings = wf.state.settings;
+    const error = wf.state.phase.name === 'settings-failed' && wf.state.phase.error;
+    h.fake.absent = true;
+    await wf.retrySettingsWrite('last');
+    expect(wf.state.phase).toMatchObject({ name: 'settings-failed', kind: 'connection', error, retry: expect.stringMatching(/^No light answered on the adapter \(.+\)\. Check the contact and press "retry write" again\.$/) });
+    expect(wf.state.backup).toBe(backup);
+    expect(wf.state.settings).toBe(settings);
+    expect(wf.hasUnwrittenEdits).toBe(true);
+    h.fake.absent = false;
+    await wf.retrySettingsWrite('last');
+    expect(wf.state.phase.name).toBe('ready');
+    expect(editable(wf.state.settings).current[idx('ramp_ceils')][0]).toBe(120);
+  });
+
+  it('a retry whose write fails again keeps the edits for the next press', async () => {
+    const { wf, h } = await updi();
+    h.fake.failEepromWriteAfter = 0;
+    await failWrite(wf, [['ramp_ceils', 0, '120']]);
+    h.fake.failEepromWriteAfter = 0;
+    await wf.retrySettingsWrite('last');
+    expect(wf.state.phase).toMatchObject({ name: 'settings-failed', kind: 'connection' });
+    expect(wf.hasUnwrittenEdits).toBe(true);
+    expect(editable(wf.state.settings).inputs[idx('ramp_ceils')][0]).toBe('120');
+    await wf.retrySettingsWrite('last');
+    expect(wf.state.phase.name).toBe('ready');
+    expect(editable(wf.state.settings).current[idx('ramp_ceils')][0]).toBe(120);
+  });
+
+  it('refuses a retry when no write failed', async () => {
+    const { wf } = await updi();
+    await expect(wf.retrySettingsWrite('last')).rejects.toThrow(/Nothing to retry/);
+  });
 });
 
 describe('settings after a verified flash (add-settings-after-flash)', () => {
@@ -479,5 +820,23 @@ describe('dev fake: vendor firmware matched by defaults (add-defaults-match 7.1)
     expect(st).toMatchObject({ evidence: 'defaults', entry: { name: 'hank-emisar-d4v2' }, release: 'r2025-07-07', saved: true });
     const html = settingsBlock(wf.state, wf, true).html;
     expect(html).toContain('matched by default values, not by an identical build: <strong>0113 hank-emisar-d4v2</strong> from release r2025-07-07');
+  });
+});
+
+describe('fork layout match (add-fork-layouts 4.2)', () => {
+  it('names the fork and commit for loneoceans\' Lume X1 build, with the experimental notice', async () => {
+    const hex = readFileSync(join(__dirname, 'fixtures', 'loneoceans', 'anduril.fireflies-lume-x1-40w-2026-02-18.hex'), 'utf8');
+    const flash = new Uint8Array(MEMORY_MAPS.attiny1616.regions.flash.size).fill(0xff);
+    flash.set(parseIntelHex(hex).data);
+    const { wf } = await connected({ mcu: 'attiny1616', flash, eeprom: new Uint8Array(256).fill(0xff) });
+    const st = editable(wf.state.settings);
+    expect(st).toMatchObject({
+      evidence: 'defaults', entry: { name: 'fireflies-lume-x1-40w' }, saved: false,
+      release: 'loneoceans-7b19a51', source: 'loneoceans/anduril, commit 7b19a51',
+    });
+    const html = settingsBlock(wf.state, wf, true).html;
+    expect(html).toContain('matched by default values, not by an identical build: <strong>0461 fireflies-lume-x1-40w</strong> from loneoceans/anduril, commit 7b19a51');
+    expect(html).toContain('<span class="tag">experimental</span>');
+    expect(html).not.toContain('from release loneoceans');
   });
 });

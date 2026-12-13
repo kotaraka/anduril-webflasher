@@ -409,3 +409,30 @@ describe('section intros (page-text "Section intro", quiet-explanations 6.1, 6.4
     expect(css).toMatch(/\.explain \{ display: none; \}/);
   });
 });
+
+describe('UPDI on Android (add-android-updi-webusb 2.2, 2.3)', () => {
+  it('the wizard names WebUSB on Android without it, and Web Serial elsewhere', () => {
+    const android = setup({}, {}, { serialSupported: false, usbSupported: false, android: true }).doc().body.textContent!;
+    expect(android).toMatch(/Flashing on Android needs a browser with WebUSB/);
+    expect(android).not.toMatch(/Web Serial/);
+    const desktop = setup({}, {}, { serialSupported: false, usbSupported: false }).doc().body.textContent!;
+    expect(desktop).toMatch(/needs a browser with Web Serial/);
+  });
+
+  it('the hardware help explains the CH340 over USB OTG on Android', () => {
+    const page = new DOMParser().parseFromString(readFileSync(join(__dirname, '..', 'hardware.html'), 'utf8'), 'text/html');
+    const h = page.getElementById('android')!;
+    expect(h.tagName).toBe('H3');
+    let text = '';
+    for (let n = h.nextElementSibling; n && !/^H[23]$/.test(n.tagName); n = n.nextElementSibling) text += n.textContent;
+    const t = text.replace(/\s+/g, ' ');
+    expect(t).toMatch(/Chrome/);
+    expect(t).toMatch(/CH340/);
+    expect(t).toMatch(/USB OTG/);
+    expect(t).toMatch(/do not work on Android/);
+    expect(t).toMatch(/lists only Bluetooth devices/);
+    expect(t).toMatch(/as long as it stays plugged in/);
+    expect(t).toMatch(/"Desktop site" off/);
+    expect(page.querySelectorAll('a[href="#android"]').length).toBeGreaterThanOrEqual(2);
+  });
+});

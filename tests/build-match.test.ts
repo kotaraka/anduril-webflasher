@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseIntelHex } from '../src/lib/ihex';
 import { fixture } from './helpers';
+import { searchDefaults } from '../src/lib/defaults-match';
 
 const LAYOUT = { schema: 1, eepStart: 0, marker: 0xa5, size: 1, fields: [], defaults: '00', build: { commit: 'x', toolchain: 'y' } } as EepromLayout;
 
@@ -195,7 +196,7 @@ describe('matchBuild by defaults (add-defaults-match 4.2)', () => {
   });
 });
 
-describe('matchBuild: loneoceans Lume X1 build (add-commit-version-string 3.3)', () => {
+describe('matchBuild: loneoceans builds against the catalog with the fork sets (add-fork-layouts 4.1)', () => {
   const ROOT = join(import.meta.dirname, '..', 'public');
   const json = <T>(p: string) => JSON.parse(readFileSync(join(ROOT, p), 'utf8')) as T;
   const real: CatalogSource = {
@@ -205,13 +206,35 @@ describe('matchBuild: loneoceans Lume X1 build (add-commit-version-string 3.3)',
     hexImage: async (e, m) => parseIntelHex(readFileSync(join(ROOT, 'releases', m.tag, 'hex', e.file), 'utf8')).data,
     layout: async (m, p) => json<EepromLayout>(`releases/${m.tag}/${p}`),
   };
+  const FLASH_SIZE: Record<string, number> = { attiny1616: 16384, avr32dd20: 32768, attiny85: 8192 };
+  const flashOf = (hex: string, mcu: string) => {
+    const flash = new Uint8Array(FLASH_SIZE[mcu]).fill(0xff);
+    flash.set(parseIntelHex(hex).data);
+    return flash;
+  };
 
-  it('finds no identical hex and no layout by defaults in the catalog up to r2026-12-11', async () => {
-    const flash = new Uint8Array(16384).fill(0xff);
-    flash.set(parseIntelHex(fixture('loneoceans', 'anduril.fireflies-lume-x1-40w-2026-02-18.hex')).data);
-    // Observed 2026-12-13: the 65 default bytes of the fireflies-lume-x1-attiny1616 layout
-    // (r2026-09-12, r2026-10-26, r2026-12-11) do not occur in loneoceans' build; at most their first
-    // 3 bytes do. His fork's defaults differ from upstream's, so the build counts as unknown.
-    expect(await matchBuild({ flash, versionString: '0461.0.7b19a51', mcu: 'attiny1616' }, real)).toEqual({ kind: 'unknown', reason: 'no-match' });
+  it.each([
+    ['anduril.fireflies-lume-x1-40w-2026-02-18.hex', '0461.0.7b19a51', 'attiny1616', 'fireflies-lume-x1-40w', '7b19a51'],
+    ['anduril.fireflies-lume-x1-avr32dd20-2026-02-18.hex', '0462.0.7b19a51', 'avr32dd20', 'fireflies-lume-x1-avr32dd20', '7b19a51'],
+    ['anduril.fireflies-e12c-2024-01-20.hex', '0445.0.fb58c40', 'attiny85', 'fireflies-e12c', 'fb58c40'],
+  ])('%s is matched by defaults with the fork layout', async (file, versionString, mcu, name, commit) => {
+    const r = await matchBuild({ flash: flashOf(fixture('loneoceans', file), mcu), versionString, mcu }, real);
+    expect(r).toMatchObject({
+      kind: 'matched', evidence: 'defaults', entry: { name, embeddedVersion: versionString },
+      manifest: { tag: `loneoceans-${commit}`, releaseDate: null, fork: { id: 'loneoceans', name: 'loneoceans/anduril', commit } },
+    });
+  });
+
+  it.each([
+    ['anduril.m0461.r2026-12-11.fireflies-lume-x1-attiny1616.hex', '0461.2026-12-11', 'attiny1616', 'fireflies-lume-x1-attiny1616', 'fireflies-lume-x1-40w'],
+    ['anduril.m0462.r2026-12-11.fireflies-lume-x1-avr32dd20.hex', '0462.2026-12-11', 'avr32dd20', 'fireflies-lume-x1-avr32dd20', 'fireflies-lume-x1-avr32dd20'],
+    ['anduril.m0281.r2026-12-11.hank-lume-x1.hex', '0281.2026-12-11', 'avr32dd20', 'hank-lume-x1', 'hank-lume-x1'],
+  ])('upstream %s still matches its upstream layout, and the fork defaults are not in it', async (file, versionString, mcu, name, forkName) => {
+    const flash = flashOf(readFileSync(join(ROOT, 'releases', 'r2026-12-11', 'hex', file), 'utf8'), mcu);
+    const r = await matchBuild({ flash, versionString, mcu }, real);
+    expect(r).toMatchObject({ kind: 'matched', evidence: 'identical', entry: { name }, manifest: { tag: 'r2026-12-11' } });
+    expect((r as { manifest: { fork?: unknown } }).manifest.fork).toBeUndefined();
+    const fork = json<EepromLayout>(`releases/loneoceans-7b19a51/layouts/${forkName}.json`);
+    expect(searchDefaults(flash, fork.defaults)).toEqual({ kind: 'none' });
   });
 });

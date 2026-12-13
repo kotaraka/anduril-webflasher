@@ -1,0 +1,81 @@
+{
+  "id": "loneoceans",
+  "name": "loneoceans/anduril",
+  "repository": "https://github.com/loneoceans/anduril.git",
+  "page": "https://loneoceans.com/labs/lume/",
+  "downloaded": "2026-12-13",
+  "hex": [
+    {
+      "url": "https://loneoceans.com/labs/lume/hex/anduril.fireflies-e12c-2024-01-20.hex",
+      "sha256": "b6bbfcf9611daab42d276be100553de71dcfb296507e228f762c884ae4ba9741",
+      "buildCommit": "721ca98",
+      "reason": "Built from an uncommitted tree: 721ca98, the next commit, has the new fireflies-e12c ramp table; a build at fb58c40 differs from this hex in ramp_floors and ramp_ceils (spike 2026-12-13)."
+    },
+    {
+      "url": "https://loneoceans.com/labs/lume/hex/anduril.fireflies-lume-x1-40w-2026-02-18.hex",
+      "sha256": "65b6dcb4979ce63a4d017d9fde278a4b83d34ad05e8f0731e2799afd8978c2f6",
+      "buildCommit": "e1917f5",
+      "reason": "Built from an uncommitted tree: e1917f5, the next commit, sets DEFAULT_POST_OFF_VOLTAGE_SECONDS 0 for the Lume X1 drivers; a build at 7b19a51 differs from this hex in post_off_voltage only (spike 2026-12-13)."
+    },
+    {
+      "url": "https://loneoceans.com/labs/lume/hex/anduril.fireflies-lume-x1-avr32dd20-2026-02-18.hex",
+      "sha256": "6d721f9504eb7c03c19742d16c747458cec83b6ca53e1948b08b3996186ddc82",
+      "buildCommit": "e1917f5",
+      "reason": "Built from an uncommitted tree: e1917f5, the next commit, sets DEFAULT_POST_OFF_VOLTAGE_SECONDS 0 for the Lume X1 drivers; a build at 7b19a51 differs from this hex in post_off_voltage only (spike 2026-12-13)."
+    },
+    {
+      "url": "https://loneoceans.com/labs/lume/hex/anduril.fireflies-lume-x1-avr32dd20-32w-2026-02-18.hex",
+      "sha256": "ed55b031badd50c24c07f2ebe671f5d2cc2331300452375aac08e6ab18c9bc23",
+      "buildCommit": "e1917f5",
+      "reason": "Built from an uncommitted tree: e1917f5, the next commit, sets DEFAULT_POST_OFF_VOLTAGE_SECONDS 0 for the Lume X1 drivers; a build at 7b19a51 differs from this hex in post_off_voltage only (spike 2026-12-13)."
+    },
+    {
+      "url": "https://loneoceans.com/labs/lume/hex/anduril.fireflies-lume1-2020-2024-01-20.hex",
+      "sha256": "0431923f8728d5f6db61a641bbbc51647cf830adcec76108d54301f2abc9ddb1"
+    },
+    {
+      "url": "https://loneoceans.com/labs/lume/hex/anduril.fireflies-lume1-2020-nofet-2024-01-20.hex",
+      "sha256": "49803ce030a4ebc72b57a9b9091f62eb6cb7ec256d3bb4dacafb85580835a0d6"
+    },
+    {
+      "url": "https://loneoceans.com/labs/lume/hex/anduril.fireflies-lume1-6af-2026-02-18.hex",
+      "sha256": "463eb15270e11833e5b8f150cd8cce0da9cefbbfe1b21bdda75f1340713831ee"
+    },
+    {
+      "url": "https://loneoceans.com/labs/lume/hex/anduril.fireflies-lume1-6af-nofet-2026-02-18.hex",
+      "sha256": "7f57dbf132b85ab956dd068c69e9f51d3be9892ee830e3b81350bb6e091b3acb"
+    },
+    {
+      "url": "https://loneoceans.com/labs/lume/hex/anduril.fireflies-lume10-hwid0453-2026-10-22.hex",
+      "sha256": "af83fd1ce80e87a2b15a8e0104baca9fdb838086e65a47c46010e23409535591"
+    },
+    {
+      "url": "https://loneoceans.com/labs/lume/hex/anduril.hank-lume-n1-24A-hwid0201-2026-10-22.hex",
+      "sha256": "9b998ddc7fdb357c373c49f08622c8470b8ae23fc8ada2d3507a9adcbc687e18"
+    },
+    {
+      "url": "https://loneoceans.com/labs/lume/hex/anduril.hank-lume-n1-32A-hwid0200-2026-10-22.hex",
+      "sha256": "aa83d595a26e6704c7713f3dae5ec525fb9d9e1109b39286bd5acccf05757f25"
+    },
+    {
+      "url": "https://loneoceans.com/labs/lume/hex/anduril.hank-lume-x1-2026-02-18.hex",
+      "sha256": "ba518ddf053315078725e5a1397a3186e4f4f56d4510e70973110efb98073493",
+      "buildCommit": "e1917f5",
+      "reason": "Built from an uncommitted tree: e1917f5, the next commit, sets DEFAULT_POST_OFF_VOLTAGE_SECONDS 0 for the Lume X1 drivers; a build at 7b19a51 differs from this hex in post_off_voltage only (spike 2026-12-13)."
+    },
+    {
+      "url": "https://loneoceans.com/labs/lume/hex/anduril.hank-lume-x1-32w-2026-02-18.hex",
+      "sha256": "77d4a2c7a1b948255250b865160908a948f7f4a66d65cdc7322299c26ed934eb",
+      "buildCommit": "e1917f5",
+      "reason": "Built from an uncommitted tree: e1917f5, the next commit, sets DEFAULT_POST_OFF_VOLTAGE_SECONDS 0 for the Lume X1 drivers; a build at 7b19a51 differs from this hex in post_off_voltage only (spike 2026-12-13)."
+    },
+    {
+      "url": "https://loneoceans.com/labs/lume/hex/anduril.hank-lume-x1-c-32w-hwid0284-2026-10-22.hex",
+      "sha256": "bcf4e8aa133631cfd629d1c372318feb467d319f62e303628b8d22b370d0c9bc"
+    },
+    {
+      "url": "https://loneoceans.com/labs/lume/hex/anduril.hank-lume-x1-c-hwid0283-2026-10-22.hex",
+      "sha256": "462cc408f861bbf97e1a88c62f6903ea8c07e4d0b51d250ae4a9b8e1b166ccd5"
+    }
+  ]
+}

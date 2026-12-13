@@ -102,7 +102,8 @@ without meaning SHALL be checked against its type: 0–255 for `uint8_t`, −128
 ### Requirement: A backup precedes every write
 The system SHALL write settings only after a backup of the connected light was read in the current
 session and the settings shown were decoded from that backup or, after a verified flash write in
-this session, from the EEPROM read after that write. The backup SHALL be kept like any other session
+this session, from the EEPROM read after that write, or, after a settings write on the same connection
+whose read-back differed, from that read-back. The backup SHALL be kept like any other session
 backup (backup library, ZIP).
 
 #### Scenario: Write with session backup
@@ -113,14 +114,61 @@ backup (backup library, ZIP).
 - **WHEN** the user writes settings right after flashing a light that was backed up before the flash
 - **THEN** the write proceeds without a new backup, and the backup from before the flash holds the settings the light had before both writes
 
+#### Scenario: Retry after a read-back that differs
+- **WHEN** a settings write's read-back differed, the connection is still open, and the user retries the write
+- **THEN** the write is planned against that read-back without a new backup, and the backup from before the first attempt remains the session backup
+
 #### Scenario: Light reconnected
-- **WHEN** the light was disconnected and reconnected since the settings were read
+- **WHEN** the light was disconnected and reconnected since the settings were read, and no settings write failed in between
 - **THEN** pending edits are discarded and the editor shows the settings of the new backup
+
+#### Scenario: Light reconnected after a failed write
+- **WHEN** a settings write failed and the user reconnects the light
+- **THEN** the page reads a new backup and decodes the settings from it, and the edits of the failed write are handled as "Edits of a failed write are kept for the same light" requires
+
+### Requirement: Edits of a failed write are kept for the same light
+When a settings write fails (lost connection or a read-back that differs), the system SHALL keep the
+edited values in memory only. After the next backup, it SHALL put them back as pending edits on top of
+the settings read, if the light is the same and its build has the same settings layout. Otherwise it
+SHALL discard them with a notice saying why. Start over, a flash write and a page reload SHALL discard them.
+
+#### Scenario: Connection lost, same UPDI light
+- **WHEN** the connection was lost while writing a change of `ramp_ceils[0]` to a UPDI light, and the user reconnects to a light with the same signature and serial number
+- **THEN** the editor shows `ramp_ceils[0]` with the edited value as a pending edit, and a notice says that the changes that were not written are back in the editor
+
+#### Scenario: Same ISP light
+- **WHEN** the connection was lost while writing to an ISP light, and after reconnecting every EEPROM byte equals either its value before the write or the value being written
+- **THEN** the edits are put back as pending edits
+
+#### Scenario: ISP light changed in between
+- **WHEN** the connection was lost while writing to an ISP light, and after reconnecting an EEPROM byte equals neither its value before the write nor the value being written
+- **THEN** the edits are discarded, and the notice says that the light could not be confirmed as the one the write was meant for
+
+#### Scenario: Another light
+- **WHEN** after a failed write the user reconnects to a light with a different serial number or signature
+- **THEN** the edits are discarded, and the notice says that another light is connected
+
+#### Scenario: Some changes already written
+- **WHEN** the write failed after some of the changed bytes were written, and the edits are put back
+- **THEN** "review changes" lists only the fields whose value on the light still differs from the edit
+
+#### Scenario: Other layout
+- **WHEN** after a failed write the reconnected light's build is matched to another settings layout, or no longer matched
+- **THEN** the edits are discarded, and the notice says that the settings layout of the light differs
+
+#### Scenario: Start over
+- **WHEN** a settings write failed and the user chooses "start over" before reconnecting
+- **THEN** the edits are discarded, and reconnecting the same light shows its settings without pending edits
+
+#### Scenario: Reload
+- **WHEN** a settings write failed and the page is reloaded
+- **THEN** no edits are kept: nothing of them was stored in the browser
 
 ### Requirement: Changes are confirmed before writing
 Before writing, the system SHALL list every changed field with its label and its old and new value
 by meaning, and SHALL write only after the user confirms that list. Without changes there SHALL be
-nothing to write.
+nothing to write. A retry of a failed write SHALL NOT ask again: the user confirmed the resulting
+settings before the first attempt, and the retry writes only what the light still needs to reach them.
 
 #### Scenario: Confirm a change
 - **WHEN** the user changed `ramp_ceils[0]` from level 130 to level 120 and chooses to write
@@ -133,6 +181,48 @@ nothing to write.
 #### Scenario: Cancel
 - **WHEN** the user cancels the confirmation
 - **THEN** nothing is written and the edits stay in the editor
+
+#### Scenario: Retry without a second confirmation
+- **WHEN** the user presses "retry write" after a failed write
+- **THEN** the page writes without showing the change list again
+
+### Requirement: A failed settings write is retried in one press
+The result of a failed settings write SHALL offer "retry write", which SHALL in one press bring the
+light to the confirmed settings: after a lost connection by reconnecting, reading a new backup and
+putting the kept edits back first; after a read-back that differs on the same connection. It SHALL
+NOT write when the edits are discarded. "Reconnect" SHALL stay offered and SHALL NOT write.
+
+#### Scenario: Retry after a lost connection
+- **WHEN** the connection was lost while writing a change of `ramp_ceils[0]` to 120, the contact is good again, and the user presses "retry write"
+- **THEN** the page reconnects without a chooser, reads a new backup, writes `ramp_ceils[0]`, verifies it, and reports the settings as written and verified
+
+#### Scenario: Retry after a read-back that differs
+- **WHEN** a write's read-back differed and the user presses "retry write"
+- **THEN** the page writes again on the same connection without reconnecting, verifies, and reports the result
+
+#### Scenario: Some changes already written
+- **WHEN** two of three confirmed changes reached the light before the connection was lost, and the retry succeeds
+- **THEN** only the third change is written, and the result says that 1 change was written and 2 were already on the light
+
+#### Scenario: Everything already written
+- **WHEN** every confirmed change reached the light before the failure, and the user presses "retry write"
+- **THEN** nothing is written, and the page says that all changes are already on the light
+
+#### Scenario: Another light on the retry
+- **WHEN** the user presses "retry write" and the reconnected light has another serial number, could not be confirmed, or has another settings layout
+- **THEN** nothing is written, and the editor shows the settings of the new backup with the notice saying why the edits were discarded
+
+#### Scenario: No light found on the retry
+- **WHEN** the user presses "retry write" and no light answers on the adapter
+- **THEN** nothing is written, the page stays on the failed-write result saying that no light was found, and "retry write" can be pressed again
+
+#### Scenario: Retry fails again
+- **WHEN** the write of a retry fails again
+- **THEN** the page shows the failed-write result again, the edits stay kept, and "retry write" can be pressed again
+
+#### Scenario: Reconnect instead of retry
+- **WHEN** the user presses "reconnect" on the failed-write result
+- **THEN** the kept edits come back as pending edits and nothing is written until the user reviews and confirms them
 
 ### Requirement: Only changed bytes are written
 The system SHALL write only the EEPROM bytes of changed fields. When the marker byte was missing it
@@ -621,3 +711,24 @@ memory is off. It also applies to aux low and aux high while on while "Aux LEDs 
 #### Scenario: Dimming follows the edit
 - **WHEN** `aux_while_on` is "off" and the user chooses "RGB aux on"
 - **THEN** the "Aux low while on" and "Aux high while on" rows are no longer dimmed
+
+### Requirement: A match with a fork layout names its source
+When a build is matched with a layout from a fork source, the page and the widget SHALL name the
+fork and the commit wherever they name the release of a match. Such a match SHALL otherwise be
+handled as any match of its evidence, including the experimental notice for a match by defaults.
+
+#### Scenario: loneoceans Lume X1 on a light
+- **WHEN** a Stellar X4 reports `0461.0.7b19a51`, its flash equals no catalog hex, and the defaults of the `fireflies-lume-x1-40w` layout of loneoceans' commit `7b19a51` occur once in its flash
+- **THEN** the build is matched by defaults with that layout, the page names `fireflies-lume-x1-40w` and "loneoceans/anduril, commit 7b19a51" and states that the match is by default values, and the settings section is marked experimental
+
+#### Scenario: Panel names the fork entry
+- **WHEN** a light is matched by defaults with a fork layout and the selected release has an entry of the same model number under another name
+- **THEN** the panel's model row shows the fork entry's name (`fireflies-lume-x1-40w`), not the release entry's (`fireflies-lume-x1-attiny1616`)
+
+#### Scenario: Upstream build of the same model
+- **WHEN** a light runs the upstream hex `0461.2026-12-11` of `fireflies-lume-x1-attiny1616`
+- **THEN** it is matched with the upstream layout of `r2026-12-11`, and the fork layout of model `0461` is not used, because its defaults do not occur in that flash
+
+#### Scenario: Fork build not in the source
+- **WHEN** a light reports a commit-form version string of a fork commit whose hex files were not ingested, and no layout's defaults occur once in its flash
+- **THEN** the build counts as unknown, as before

@@ -15,7 +15,8 @@ import { grantedAdapters, openAdapter, singleGranted, type AdapterEnv } from '..
 import type { Programmer } from '../workflow/programmer';
 import type { UsbDeviceLike, UsbLike } from '../workflow/usbasp-programmer';
 import { download } from '../ui/dom';
-import { UNSUPPORTED_TEXT, view } from './view';
+import { ANDROID_UNSUPPORTED_TEXT, UNSUPPORTED_TEXT, view } from './view';
+import { isAndroid, updiSerial } from '../workflow/updi-serial';
 import css from './widget.css?inline';
 
 /**
@@ -49,6 +50,8 @@ interface NavigatorLike {
   usb?: UsbLike;
   userActivation?: { isActive: boolean };
   platform?: string;
+  userAgent?: string;
+  userAgentData?: { platform?: string };
 }
 
 export class AndurilLightElement extends HTMLElement {
@@ -150,9 +153,9 @@ export class AndurilLightElement extends HTMLElement {
     return (globalThis.navigator ?? {}) as NavigatorLike;
   }
 
-  private apis(): { serial: boolean; usb: boolean } {
+  private apis(): { serial: boolean; usb: boolean; android: boolean } {
     const n = this.nav();
-    return { serial: !!n.serial, usb: !!n.usb };
+    return { serial: !!updiSerial(n), usb: !!n.usb, android: isAndroid(n) };
   }
 
   /** Note the host call's gesture and adapter, unless another operation runs (that call is `busy`). */
@@ -167,7 +170,8 @@ export class AndurilLightElement extends HTMLElement {
   private env(): AdapterEnv {
     const n = this.nav();
     return {
-      serial: n.serial ?? null, usb: n.usb ?? null, platform: n.platform,
+      // On Android the UPDI adapter is a CH340 over WebUSB (add-android-updi-webusb D1).
+      serial: updiSerial(n), usb: n.usb ?? null, platform: n.platform,
       ...(testHooks?.makeUpdi ? { makeUpdi: testHooks.makeUpdi } : {}),
       ...(testHooks?.makeUsbasp ? { makeUsbasp: testHooks.makeUsbasp } : {}),
     };
@@ -186,7 +190,8 @@ export class AndurilLightElement extends HTMLElement {
       if (this.devFake) return this.devFake();
     }
     const env = this.env();
-    if (!env.serial && !env.usb) throw new AndurilLightError('unsupported-browser', UNSUPPORTED_TEXT);
+    const android = isAndroid(this.nav());
+    if (!env.serial && !env.usb) throw new AndurilLightError('unsupported-browser', android ? ANDROID_UNSUPPORTED_TEXT : UNSUPPORTED_TEXT);
     const activated = this.activated;
     const preferred = this.preferred;
     const hint = this.hint;
@@ -197,7 +202,9 @@ export class AndurilLightElement extends HTMLElement {
     if (hint && !(hint === 'updi' ? env.serial : env.usb)) {
       throw new AndurilLightError('unsupported-browser', hint === 'usbasp'
         ? 'This browser has no WebUSB, which a USBasp (ISP lights) needs. Use Chrome or Edge.'
-        : 'This browser has no Web Serial, which a UPDI adapter needs. Use Chrome, Edge or a recent Firefox.');
+        : android
+          ? 'This browser has no WebUSB, which a UPDI adapter needs on Android. Use Chrome.'
+          : 'This browser has no Web Serial, which a UPDI adapter needs. Use Chrome, Edge or a recent Firefox.');
     }
     if (singleGranted(await grantedAdapters(env))) return openAdapter('auto', env);
     // With both APIs and no adapter named, guessing UPDI would leave a USBasp user no way in: ask.

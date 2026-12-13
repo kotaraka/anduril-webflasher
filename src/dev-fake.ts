@@ -31,7 +31,9 @@
  * A build from a checkout without release tags (add-commit-version-string 5.2): `loneoceans`
  * loads loneoceans' hex for the MCU from `tests/fixtures/loneoceans/` as the flash, with the
  * version string in commit form (attiny1616: `0461.0.7b19a51`, avr32dd20: `0462.0.7b19a51`,
- * attiny85: `0445.0.fb58c40`). The EEPROM is erased:
+ * attiny85: `0445.0.fb58c40`). The EEPROM is erased. Each is matched by default values with the
+ * loneoceans fork layout of its commit (add-fork-layouts 4.4), e.g. attiny1616 as
+ * `fireflies-lume-x1-40w` from "loneoceans/anduril, commit 7b19a51":
  *   `?fake=attiny1616&loneoceans`
  */
 import { isIspMcu, type Mcu } from './lib/mcu';

@@ -146,9 +146,33 @@ export type LayoutOnlyEntry = Omit<ManifestEntry, 'file' | 'sha256' | 'readme'>;
 export interface LayoutOnlyManifest extends Omit<ReleaseManifest, 'entries' | 'layoutOnly'> {
   layoutOnly: true;
   entries: LayoutOnlyEntry[];
+  /**
+   * Set when the layouts come from a fork of Anduril (add-fork-layouts D4): `commit` is the commit
+   * the version strings of its hex files name. `releaseDate` is then null, and `zip` /
+   * `zipSha256` hold the path and SHA-256 of the fork's source definition.
+   */
+  fork?: ForkOrigin;
+}
+
+/** The fork a layout-only set was built from (add-fork-layouts D4). */
+export interface ForkOrigin {
+  /** Source definition id, e.g. `loneoceans`. */
+  id: string;
+  /** Human name, e.g. `loneoceans/anduril`. */
+  name: string;
+  /** Abbreviated commit as in the version strings, e.g. `7b19a51`. */
+  commit: string;
 }
 
 export type AnyReleaseManifest = ReleaseManifest | LayoutOnlyManifest;
+
+/**
+ * What a match names as its source (add-fork-layouts D5): "release r2026-12-11", or for a fork set
+ * "loneoceans/anduril, commit 7b19a51".
+ */
+export function sourceLabel(m: { tag: string; fork?: ForkOrigin }): string {
+  return m.fork ? `${m.fork.name}, commit ${m.fork.commit}` : `release ${m.tag}`;
+}
 
 export interface ReleaseIndexEntry {
   tag: string;

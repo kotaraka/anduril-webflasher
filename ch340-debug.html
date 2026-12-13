@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>CH340 debug (dev only)</title>
+    <style>
+      body { font: 15px system-ui, sans-serif; margin: 1rem; }
+      button { font-size: 1rem; padding: .6rem 1rem; margin: .2rem .2rem .6rem 0; }
+      pre { white-space: pre-wrap; word-break: break-all; font-size: 12px; background: #111; color: #eee; padding: .6rem; }
+    </style>
+  </head>
+  <body>
+    <h1>CH340 debug</h1>
+    <p>Development only (add-android-updi-webusb). Adapter plugged in; the light may be on the pogo pins or not.</p>
+    <button id="run">run test</button>
+    <button id="copy">copy log</button>
+    <pre id="log"></pre>
+    <script type="module" src="./src/dev-ch340-debug.ts"></script>
+  </body>
+</html>

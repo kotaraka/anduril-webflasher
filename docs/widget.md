@@ -88,11 +88,11 @@ fuses, user row or lock byte), matches the flash against the catalog, and resolv
 | `model` | `string \| null` | Model number, e.g. `"0461"`; from the version string when the build is not in the catalog; null without one. |
 | `build` | `string \| null` | The build from the version string, the text after the model number's dot: a build date `YYYY-MM-DD`, or `0.<commit>` for firmware built from a checkout without release tags (loneoceans' builds for the Lume X1 report `0461.0.7b19a51`, so `build` is `"0.7b19a51"`). Such a build has no date. Null without a version string. |
 | `mcu` | `string` | `attiny1616`, `avr32dd20`, `attiny1634` or `attiny85`. |
-| `name` | `string \| null` | Catalog name of the build, e.g. `hank-lume-x1`; null for an unknown build. |
+| `name` | `string \| null` | Catalog name of the build, e.g. `hank-lume-x1`; for a build matched with a fork's layout the fork's own name (loneoceans' Lume X1 build `0461.0.7b19a51` is `fireflies-lume-x1-40w`, not upstream's `fireflies-lume-x1-attiny1616`); null for an unknown build. |
 | `serial` | `string \| null` | Factory serial number as uppercase hex; null on ISP MCUs, which have none. |
 | `eeprom` | `Uint8Array` | The whole EEPROM. |
 | `layout` | `object \| null` | The build's settings layout (format below); null for an unknown build (the flash equals no catalog hex with a layout and no layout's default values are found in it), or when the catalog could not be read. |
-| `evidence` | `string \| null` | How the build was matched: `"identical"` (the flash is a catalog hex whose build was reproduced byte for byte) or `"defaults"` (the build's default values were found once in the flash: vendor firmware, older releases; treat writes as experimental). Null for an unknown build. |
+| `evidence` | `string \| null` | How the build was matched: `"identical"` (the flash is a catalog hex whose build was reproduced byte for byte) or `"defaults"` (the build's default values were found once in the flash: vendor firmware, older releases, builds of a fork such as loneoceans' Lume firmware; treat writes as experimental). Null for an unknown build. |
 | `backup` | `object` | The full backup (see [The backup](#the-backup)). |
 | `catalogError` | `string \| null` | Why the catalog could not be read (offline, mirror down, your CSP); null when it was read. The light is still read and its backup handed over. |
 
@@ -105,9 +105,10 @@ ISP MCUs have no serial number, so on a USBasp only the signature is compared; t
 before writing (step 8 below) catches another chip on the clip.
 
 **The settings layout** is the JSON file the catalog publishes per build
-(`releases/<tag>/layouts/...`): `eepStart` (EEPROM address of the marker byte), `marker`
+(`releases/<tag>/layouts/...`; a fork's layouts are under `releases/<fork>-<commit>/layouts/...`, e.g.
+`releases/loneoceans-7b19a51/`): `eepStart` (EEPROM address of the marker byte), `marker`
 (`0xA5`), `size` (bytes of the settings struct after the marker), `fields` (each with `name`,
-`offset`, `type` and `count`), `defaults` (hex), `build` (commit and toolchain), `schema`
+`offset`, `type` and `count`), `defaults` (hex), `build` (the commit built and the toolchain), `schema`
 (format version) and `facts` (ramp size, channel modes, strobe modes, aux patterns and colours).
 A field's EEPROM address is `eepStart + 1 + offset`; a field with `count` above 1 is an array,
 its elements named `name[0]`, `name[1]`, ...

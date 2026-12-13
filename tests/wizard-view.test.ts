@@ -9,6 +9,7 @@ import { FakeProgrammer, type FakeOptions } from '../src/workflow/fake-programme
 import { parseIntelHex } from '../src/lib/ihex';
 import type { EepromLayout, ManifestEntry, ReleaseIndex, ReleaseManifest } from '../src/lib/manifest';
 import type { CatalogSource } from '../src/lib/build-match';
+import type { DisplayData } from '../src/ui/panel';
 import { defaultsOf } from '../src/lib/settings';
 import { levelX } from '../src/ui/ramp-axis';
 import { unmatchedFlash, vendorFlash } from './helpers';
@@ -130,6 +131,54 @@ describe('wizard frame: start over', () => {
     await t.wf.backup();
     await (t.view as any).act('start-over');
     expect(t.wf.state.phase.name).toBe('disconnected');
+  });
+});
+
+describe('wizard: reconnect reopens the last adapter (reopen-last-adapter D3, D4)', () => {
+  function choiceSetup(opts: FakeOptions = {}) {
+    const choices: (string | undefined)[] = [];
+    let offered: 'updi' | 'usbasp' | null = null;
+    const wf = new Workflow({
+      programmer: async (choice) => { choices.push(choice); offered = 'updi'; return new FakeProgrammer({ flash: firmware('0631', '2025-01-01'), ...opts }); },
+      loadHex: async (e) => hexOf(e),
+      library: new MemoryLibrary(),
+    });
+    wf.setManifest(manifest);
+    const root = { addEventListener() {}, innerHTML: '', querySelector: () => null } as unknown as HTMLElement;
+    const view = new WizardView(root, wf, { serialSupported: true, usbSupported: true, onError: () => {}, grantedAdapter: async () => offered });
+    const act = (a: string) => (view as any).act(a) as Promise<void>;
+    return { wf, view, choices, act, out: () => view.markup(wf.state) };
+  }
+
+  it('reconnects with "last" after the user picked the port in the chooser', async () => {
+    const t = choiceSetup();
+    await t.act('connect-updi');
+    await t.wf.backup();
+    await t.act('connect');
+    expect(t.choices).toEqual(['updi', 'last']);
+  });
+
+  it('tries again with "last" after no light was found', async () => {
+    const t = choiceSetup({ absent: true });
+    await t.act('connect-updi');
+    expect(t.wf.state.phase.name).toBe('no-device');
+    expect(t.out()).toContain('data-action="connect"');
+    await t.act('connect');
+    expect(t.choices).toEqual(['updi', 'last']);
+  });
+
+  it('offers the adapter used before after start over, and connects only when pressed', async () => {
+    const t = choiceSetup();
+    await t.act('connect-updi');
+    await t.wf.backup();
+    await t.act('start-over');
+    expect(t.wf.state.phase.name).toBe('disconnected');
+    const out = t.out();
+    expect(out).toMatch(/connect the UPDI adapter/);
+    expect(out.indexOf('data-action="connect-auto"')).toBeLessThan(out.indexOf('data-action="connect-updi"'));
+    expect(t.choices).toEqual(['updi']);
+    await t.act('connect-auto');
+    expect(t.choices).toEqual(['updi', 'last']);
   });
 });
 
@@ -441,9 +490,28 @@ describe('wizard frame: settings of this light (add-eeprom-editor 5.1-5.3)', () 
     expect(out).toContain('first at ramp_ceils[0]');
     expect(out).toContain('backup taken before');
     expect(out).toContain('<strong>The backup from before the write is not kept in this browser.</strong>');
-    expect(out).toContain('data-action="download-backup"');
-    expect(out).toContain('data-action="connect"');
+    // the backup is not safe yet: "save ZIP" is primary, the retry and reconnect keys plain
+    expect(out).toContain('<button type="button" class="primary" data-action="download-backup"');
+    expect(out).toContain('<button type="button" class="" data-action="retry-settings" >retry write</button>');
+    expect(out).toContain('<button type="button" class="" data-action="connect" >reconnect</button>');
+    expect(out.replace(/\s+/g, ' ')).toContain('Your changes are kept. &quot;Retry write&quot; writes again on this connection what still differs, without another review.');
+    expect(out.replace(/\s+/g, ' ')).toContain('"Reconnect" reads a new backup and puts your changes back in the editor, to review them first.');
     expect(out).not.toContain('settings-details');
+  });
+
+  it('retries a write whose read-back differed in one press, on the same connection', async () => {
+    const t = await light({ flash: hexOf(LUME), eeprom: saved() }, { library: new MemoryLibrary() });
+    const prog = (t.wf as unknown as { prog: FakeProgrammer }).prog;
+    prog.corruptEepromWrites = true;
+    t.wf.editSetting(ceil, 0, '120');
+    t.wf.reviewSettings();
+    await t.wf.writeSettings();
+    expect(t.out()).toContain('<button type="button" class="primary" data-action="retry-settings" >retry write</button>');
+    prog.corruptEepromWrites = false;
+    await (t.view as any).act('retry-settings');
+    expect(t.wf.state.phase.name).toBe('ready');
+    expect(prog.log.filter((l) => l === 'connect')).toHaveLength(1);
+    expect(t.out()).toContain('Settings written and verified (1 change)');
   });
 
   it('reports an interrupted write as a lost link, and the kept backup when it is in the library', async () => {
@@ -456,6 +524,40 @@ describe('wizard frame: settings of this light (add-eeprom-editor 5.1-5.3)', () 
     expect(out).toContain('Writing settings was interrupted');
     expect(out).toContain('connection lost');
     expect(out).toContain('The backup from before the write stays in this browser.');
+    expect(out.replace(/\s+/g, ' ')).toContain('Your changes are kept. &quot;Retry write&quot; reconnects the same light, reads a new backup and writes what is still missing, without another review.');
+    expect(out).toContain('<button type="button" class="primary" data-action="retry-settings" >retry write</button>');
+    expect(out).toContain('<button type="button" class="" data-action="connect" >reconnect</button>');
+    expect(out).not.toContain('class="primary" data-action="download-backup"');
+    // one press: reconnect, back up, write and verify, without the change list
+    await (t.view as any).act('retry-settings');
+    expect(t.wf.state.phase.name).toBe('ready');
+    const after = t.out();
+    expect(after).toContain('Settings written and verified (1 change)');
+    expect(after).not.toContain('class="confirm"');
+  });
+
+  it('says when no light answered on a retry, and keeps the retry key', async () => {
+    const h = { absent: false };
+    const t = setup({ mcu: 'avr32dd20' }, {
+      catalog, library: new MemoryLibrary(),
+      programmer: async () => new FakeProgrammer({ mcu: 'avr32dd20', flash: hexOf(LUME), eeprom: saved(), absent: h.absent }),
+    });
+    await t.wf.connect();
+    await t.wf.backup();
+    (t.wf as unknown as { prog: FakeProgrammer }).prog.failEepromWriteAfter = 0;
+    t.wf.editSetting(ceil, 0, '120');
+    t.wf.reviewSettings();
+    await t.wf.writeSettings();
+    h.absent = true;
+    await (t.view as any).act('retry-settings');
+    const out = t.out();
+    expect(out).toContain('Writing settings was interrupted');
+    expect(out).toMatch(/<p><strong>No light answered on the adapter \(.+\)\. Check the contact and press &quot;retry write&quot; again\.<\/strong><\/p>/);
+    expect(out).toContain('data-action="retry-settings"');
+    h.absent = false;
+    await (t.view as any).act('retry-settings');
+    expect(t.wf.state.phase.name).toBe('ready');
+    expect(t.out()).toContain('Settings written and verified (1 change)');
   });
 
   it('shows an unknown build read-only with the reason, the issue link and the EEPROM dump', async () => {
@@ -1151,6 +1253,35 @@ describe('wizard frame: settings of this light (add-eeprom-editor 5.1-5.3)', () 
     asked.length = 0;
     t.wf.editSetting(ceil, 0, '121');
     expect(asked).not.toContain('#settings-details .confirm');
+  });
+
+  /** What the panel shows (add-fork-layouts 4.6); the flash-target dropdown keeps the release's entry. */
+  const panelData = (t: { view: unknown; wf: { state: unknown } }) =>
+    (t.view as unknown as { displayData(s: unknown): DisplayData | null }).displayData(t.wf.state);
+
+  it('names a fork match by fork and commit in the wizard frame (add-fork-layouts 4.2)', async () => {
+    const fork = { ...catalog, layoutIndex: async () => json<ReleaseIndex>('layout-releases.json') };
+    const hex = readFileSync(join(import.meta.dirname, 'fixtures', 'loneoceans', 'anduril.fireflies-lume-x1-40w-2026-02-18.hex'), 'utf8');
+    const flash = new Uint8Array(16384).fill(0xff);
+    flash.set(parseIntelHex(hex).data);
+    const t = await light({ mcu: 'attiny1616', flash, eeprom: new Uint8Array(256).fill(0xff) }, { catalog: fork });
+    const out = t.out();
+    expect(out).toMatch(/<span class="tag">experimental<\/span> This light's firmware was matched by default values, not by an identical build: <strong>0461 fireflies-lume-x1-40w<\/strong> from loneoceans\/anduril, commit 7b19a51/);
+    expect(out).not.toContain('release loneoceans');
+    // 4.6: the panel names the fork entry, not the selected release's entry of model 0461
+    expect(manifest.entries.some((e) => e.modelNumber === '0461' && e.name === 'fireflies-lume-x1-attiny1616')).toBe(true);
+    expect(panelData(t)).toMatchObject({ modelNumber: '0461', modelName: 'fireflies-lume-x1-40w', vendor: 'fireflies' });
+  });
+
+  it('the panel names a fork-only model number from its fork layout (add-fork-layouts 4.6)', async () => {
+    const fork = { ...catalog, layoutIndex: async () => json<ReleaseIndex>('layout-releases.json') };
+    const hex = readFileSync(join(import.meta.dirname, 'fixtures', 'loneoceans', 'anduril.fireflies-e12c-2024-01-20.hex'), 'utf8');
+    const flash = new Uint8Array(8192).fill(0xff);
+    flash.set(parseIntelHex(hex).data);
+    const t = await light({ mcu: 'attiny85', flash, eeprom: new Uint8Array(512).fill(0xff) }, { catalog: fork });
+    expect(manifest.entries.some((e) => e.modelNumber === '0445')).toBe(false);
+    expect(panelData(t)).toMatchObject({ modelNumber: '0445', modelName: 'fireflies-e12c', vendor: 'fireflies' });
+    expect(t.out()).toContain('from loneoceans/anduril, commit fb58c40');
   });
 
   describe('matched by default values (add-defaults-match 5.2)', () => {

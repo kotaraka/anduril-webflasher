@@ -748,9 +748,9 @@ function settingsActions(s: State, st: Editable, wf: Workflow, where: 'top' | 'b
       ${blocker ? html`<p class="muted">${blocker}</p>` : ''}`;
 }
 
-/** "0281 hank-lume-x1 from release r2025-07-07, matched by default values" (add-defaults-match D7). */
-function byDefaults(st: { entry: { modelNumber: string; name: string }; release: string }): Raw {
-  return html`matched by default values, not by an identical build: <strong>${st.entry.modelNumber} ${st.entry.name}</strong> from release ${st.release}`;
+/** "0281 hank-lume-x1 from release r2025-07-07, matched by default values" (add-defaults-match D7; a fork names its commit, add-fork-layouts D5). */
+function byDefaults(st: { entry: { modelNumber: string; name: string }; source: string }): Raw {
+  return html`matched by default values, not by an identical build: <strong>${st.entry.modelNumber} ${st.entry.name}</strong> from ${st.source}`;
 }
 
 /** Matched by default values, but not writable (add-defaults-match D6): by name, read-only. */
@@ -783,7 +783,7 @@ function editable(s: State, st: Editable, wf: Workflow): Raw {
   const meaning = st.layout.facts
     ? html`Each setting is shown by what it means in this build; its [?] says what it does, and pointing at its name shows the firmware's own name. Values are checked against each setting's range; a value this build does not name is kept as it is.`
     : html`This build's layout carries no build facts, so its settings are shown as raw numbers with the firmware's own names, checked only against their type.`;
-  return html`<p>Firmware <strong>${st.entry.modelNumber} ${st.entry.name}</strong> from release ${st.release}.${helpKey('settings:intro', 'Settings of this light')}</p>
+  return html`<p>Firmware <strong>${st.entry.modelNumber} ${st.entry.name}</strong> from ${st.source}.${helpKey('settings:intro', 'Settings of this light')}</p>
     ${helpText('settings:intro', html`<p>${meaning}</p>`)}
     ${st.saved ? '' : caution('No settings have been saved on this light yet: it runs on the defaults of its firmware, shown below. Writing saves all of them.')}
     ${st.evidence === 'defaults' ? caution(html`<span class="tag">experimental</span> This light's firmware was ${byDefaults(st)}. Its settings struct and defaults equal that build's, so the values below should land on the right bytes, but names of strobes or channel modes may differ. Keep your backup.`) : ''}

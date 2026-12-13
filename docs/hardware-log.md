@@ -142,3 +142,84 @@ Results of tests on real lights (tasks 1.1–1.3, 6.2, 7.x, 8.x, 9.2 of
                       verified".
 - After:              r2026-12-11 flashed back and the settings restored from the backup (maintainer: "restore ok,
                       settings flash ok").
+
+### 2026-12-13 – the serial port object after a replug (reopen-last-adapter task 1.1)
+- Adapter:            thefreeman UPDI pogo adapter (CH340, USB 1A86:7523)
+- Browser / OS:       Chrome (current release on 2026-12-13), Windows 11
+- Test:               `navigator.serial.getPorts()` before and after unplugging and replugging the adapter's USB cable
+- Result:             same object (`a === b` is `true`); `getInfo()` gives `{ usbVendorId: 6790, usbProductId: 29987 }` (1A86:7523)
+- Notes:              "reconnect" therefore finds the adapter in step 1 of design D2 (same object). The USB id match (step 2) is only a fallback, for browsers that hand out a new object. The USBasp was not tested.
+
+### 2026-12-13 – edits kept after a failed settings write (keep-settings-edits-after-failed-write task 4.2): UPDI light
+- Adapter:            thefreeman UPDI pogo adapter (CH340, USB 1A86:7523)
+- Tool:               anduril-webflasher dev server, claude/main with the change applied (uncommitted)
+- Test:               connect, change a setting, lift the adapter, put it back, review, apply (fails), reconnect
+- Result:             ok: the change was back in the editor as a pending edit, "review changes" listed it,
+                      and the write then succeeded; the settings were kept on the light.
+- Notes:              tested before the "different light" sentence was dropped for the same light after a
+                      failed write (that fix is covered by tests only).
+
+### 2026-12-13 – one-press retry of a failed settings write (retry-settings-write task 3.2): UPDI light
+- Adapter:            thefreeman UPDI pogo adapter (CH340, USB 1A86:7523)
+- Tool:               anduril-webflasher dev server, claude/main with the change applied (uncommitted)
+- Test:               change a setting, lift the adapter, apply (fails), "retry write" with the adapter still lifted,
+                      put it back, "retry write" once
+- Result:             pass (maintainer). With the adapter lifted the page stayed on the failed-write result with the
+                      "no light answered" line; the second press reconnected, backed up and wrote without a review step:
+                      "Settings written and verified (1 change). The light starts with them after it is disconnected."
+
+### 2026-12-13 – a loneoceans build matched with its fork layout (add-fork-layouts task 5.1): Stellar X4 (attiny1616, UPDI)
+- Tool:               dev server (claude/main, add-fork-layouts uncommitted, loneoceans sets ingested), main page.
+- Before:             backup of 0461 2026-12-11 fireflies-lume-x1-attiny1616, 1E 94 21, serial 304F 314D 3243 E143 0B22.
+- Restore:            loneoceans' `anduril.fireflies-lume-x1-40w-2026-02-18.hex` (tests/fixtures/loneoceans), renamed to
+                      `lume-x1_attiny1616_20261213-120000_flash.hex`. Restore ok.
+- Read again:         model 0461, build readout `0 - 7 b 1 9 a 5 1`; build row "commit 7b19a51, age unknown ·
+                      r2026-12-11 available". The panel's model row named upstream's `fireflies lume-x1-attiny1616`
+                      (identification against the selected release by model number), not the fork entry.
+- Settings:           maintainer: pass. Matched by default values with `fireflies-lume-x1-40w` from "loneoceans/anduril,
+                      commit 7b19a51", experimental notice, the build's defaults on the erased EEPROM.
+- Write:              one ramp ceiling set to 50; the light then stopped ramping at 50.
+- After:              r2026-12-11 flashed back and the settings restored from the backup (maintainer: "restore successful").
+- Follow-up:          the panel's model row now names the fork entry when the settings match is from a fork
+                      (add-fork-layouts 4.6; checked with the dev fake, not yet on the light).
+
+### 2026-12-13 – avr32dd20 fork path (add-fork-layouts task 5.2)
+- Not tested on hardware: no avr32dd20 light with a Lume X1 driver at hand (maintainer). The avr32dd20 fork
+  path (`0462.0.7b19a51` matched with `fireflies-lume-x1-avr32dd20` of the loneoceans set `7b19a51`) is checked
+  by tests only (`tests/build-match.test.ts`, add-fork-layouts 4.1).
+
+### 2026-12-13 – UPDI from an Android phone over WebUSB (add-android-updi-webusb task 3.1): Stellar X4 (attiny1616)
+- Phone:              Google Pixel 9a, current Android, current Chrome. The UA string says "Android 10; K"
+                      and Chrome 158: Chrome's reduced user agent, not the real version.
+- Adapter:            thefreeman UPDI pogo adapter (CH340, USB 1A86:7523, chip version 0x35,
+                      bcdDevice 81.2.2, "USB Serial") over USB-C OTG
+- Power:              adapter VCC from the phone, battery removed
+- Tool:               anduril-webflasher dev server behind Caddy (HTTPS), claude/main 5929b1d + working
+                      tree of add-android-updi-webusb; layer checks with the dev page `ch340-debug.html`
+- Chooser:            Chrome's USB device list, CH340 only ("USB Serial")
+- Connect:            1st try failed: "No echo received for UPDI command". The adapter echoed fine on raw
+                      WebUSB and through the port's streams. Cause: WebUPDI does not await `setSignals`,
+                      and its first command overtook the queued "break off". Break disables TX, so the
+                      bytes were never sent. Fixed: a write waits for the control transfers asked for
+                      before it.
+- SIB family / NVM:   tinyAVR / P:0
+- Backup:             1st try stopped at ~50 % with "Read timeout". Cause: one bulk IN transfer in flight;
+                      the CH340 FIFO overflowed during the JS round trip. Loopback burst of 1024 bytes:
+                      1018, 976 and 918 received with one transfer in flight, 1024 in order (3 of 3) with
+                      8 in flight. Fixed: 8 bulk IN transfers in flight. Then: 16 KiB flash read in 2.8 s
+                      (debug page), backup ok.
+- Flash + verify:     ok
+- Settings write:     ok
+- Flash time:         about 10 s from the flash key to "verified" (stopwatch; a first rough estimate said
+                      30 s). Desktop with the same light and adapter: about 6 s.
+- Break:              CH340 break register (`ch341_break_ctl`); the low-baud fallback (design D3) was not
+                      needed
+- Screen lock (3.2):   screen locked during a flash: the flash finished and verified, about 10 s
+- Replug (3.2):       after unplugging and replugging the adapter, connecting opened the USB device list
+                      again. A reload with the adapter left plugged in reused it without a chooser. Cause:
+                      the CH340 has no USB serial number, and Chrome keeps a WebUSB grant across unplugging
+                      only for devices with one. Spec scenario revised ("CH340 replugged on Android").
+- Desktop site (3.2): with Chrome's "Desktop site" on, the page does not see Android and opens the Web
+                      Serial chooser (Bluetooth only), as before this change (design Risks).
+- Notes:              Spec scenario "Flashing from Android": connect, backup, identify, flash, verify and
+                      settings write pass.

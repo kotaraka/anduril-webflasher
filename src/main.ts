@@ -7,9 +7,9 @@ import { LibraryStore } from './lib/library-store';
 import { storagePersistence } from './lib/persistence';
 import { FavouritesHub } from './lib/favourites';
 import { IdbFavouritesStore } from './lib/favourites-idb';
-import { webSerialSupported } from './workflow/updi-programmer';
+import { isAndroid, updiSerial } from './workflow/updi-serial';
 import { browserPlatform, webUsb } from './workflow/usbasp-programmer';
-import { grantedAdapters, openAdapter, singleGranted, type AdapterEnv } from './workflow/adapter';
+import { offeredAdapter, openAdapter, type AdapterEnv } from './workflow/adapter';
 import { CatalogView } from './ui/catalog-view';
 import { WizardView } from './ui/wizard-view';
 import { OverviewModel } from './ui/overview-model';
@@ -27,11 +27,14 @@ mountThemeControl($('theme'));
 mountExplainControl($('explain'));
 
 const fake = import.meta.env.DEV ? (await import('./dev-fake')).fakeProgrammerFromUrl(location.search) : null;
-const serialSupported = webSerialSupported() || fake !== null;
+// On Android the UPDI adapter is a CH340 reached over WebUSB (add-android-updi-webusb D1, D2).
+const android = isAndroid();
+const updiPorts = updiSerial();
+const serialSupported = updiPorts !== null || fake !== null;
 const usbSupported = webUsb() !== null;
 // The device the user picks decides the protocol (add-isp-usbasp design D1).
 const adapters: AdapterEnv = {
-  serial: webSerialSupported() ? navigator.serial : null,
+  serial: updiPorts,
   usb: webUsb(),
   platform: browserPlatform(),
 };
@@ -65,9 +68,10 @@ function showError(message: string): void {
 const wizard = new WizardView($('wizard'), wf, {
   serialSupported,
   usbSupported,
+  android,
   platform: adapters.platform,
   onError: showError,
-  grantedAdapter: fake ? undefined : async () => singleGranted(await grantedAdapters(adapters))?.kind ?? null,
+  grantedAdapter: fake ? undefined : () => offeredAdapter(adapters),
 });
 // Plugging a granted adapter in or out changes whether "connect" can skip the chooser.
 for (const target of [adapters.usb, adapters.serial] as unknown as (EventTarget | null)[]) {
@@ -113,7 +117,9 @@ const catalog = new CatalogView($('catalog'), {
 if (!serialSupported) {
   const note = $('browser-note');
   note.hidden = false;
-  note.textContent = 'In-browser flashing needs a browser with Web Serial (e.g. Chrome, Edge, recent Firefox). The catalog and downloads work in this browser.';
+  note.textContent = android
+    ? 'Flashing on Android needs a browser with WebUSB (e.g. Chrome). The catalog and downloads work in this browser.'
+    : 'In-browser flashing needs a browser with Web Serial (e.g. Chrome, Edge, recent Firefox). The catalog and downloads work in this browser.';
 }
 
 const manifests = new Map<string, ReleaseManifest>();

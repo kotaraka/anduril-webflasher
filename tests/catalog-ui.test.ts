@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { catalogRows, entryStatus, filterRows, statusText } from '../src/ui/catalog-model';
 import { sortReleasesNewestFirst, type ManifestEntry, type ReleaseManifest } from '../src/lib/manifest';
 import { blinkCounts } from '../src/ui/blink';
 import { catalogSource, loadIndex } from '../src/lib/catalog-source';
+import { identify } from '../src/workflow/identify';
+import { extractVersion } from '../src/lib/version';
 
 const manifest = JSON.parse(readFileSync(join(__dirname, '..', 'public/releases/r2026-10-26/manifest.json'), 'utf8')) as ReleaseManifest;
 const rows = catalogRows(manifest);
@@ -133,5 +135,38 @@ describe('layout-only releases are never listed (add-defaults-match 3.4)', () =>
       expect(index.releases.map((r) => r.tag)).not.toContain('r2025-07-07');
     }
     expect(urls).not.toContain(`${base}layout-releases.json`);
+  });
+});
+
+describe('fork sets are never listed or offered (add-fork-layouts 4.3)', () => {
+  const base = 'https://catalog.example/';
+  const PUBLIC = join(__dirname, '..', 'public');
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('release selection, catalog rows and update offers come from releases.json only, though layout-releases.json holds fork sets', async () => {
+    vi.stubGlobal('fetch', async (url: string) => {
+      const p = join(PUBLIC, url.slice(base.length));
+      return existsSync(p) ? new Response(readFileSync(p)) : new Response('', { status: 404 });
+    });
+    const src = catalogSource(base);
+    const forkTags = (await src.layoutIndex()).releases.map((r) => r.tag).filter((t) => t.startsWith('loneoceans-'));
+    expect(forkTags.sort()).toEqual(['loneoceans-584d524', 'loneoceans-721ca98', 'loneoceans-7b19a51', 'loneoceans-e1917f5', 'loneoceans-fb58c40']);
+
+    for (const index of [await loadIndex(base), await src.index()]) {
+      expect(index.releases.length).toBeGreaterThan(0);
+      for (const r of index.releases) {
+        expect(forkTags).not.toContain(r.tag);
+        const m = (await src.manifest(r.manifest)) as ReleaseManifest & { fork?: unknown };
+        expect(m.fork).toBeUndefined();
+        expect(m.layoutOnly).toBeUndefined();
+        // catalog view: every row is a hex of this upstream release
+        const files = new Set([...m.entries.map((e) => e.file), ...m.hexWithoutModel.map((h) => h.file)]);
+        expect(catalogRows(m).filter((row) => row.file).every((row) => files.has(row.file!))).toBe(true);
+        expect(catalogRows(m).map((row) => row.name)).not.toContain('fireflies-lume-x1-40w');
+        // update offer for loneoceans' Lume X1 build: only this release's own hex, never a fork entry
+        const id = identify('attiny1616', extractVersion(new TextEncoder().encode('\x000461.0.7b19a51\x00')), m);
+        if (id.kind === 'identified') expect(files.has(id.entry.file)).toBe(true);
+      }
+    }
   });
 });

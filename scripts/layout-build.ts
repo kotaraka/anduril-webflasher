@@ -27,34 +27,75 @@ export type BuildResult =
   | { status: 'ok'; hex: string; extract: ExtractOutput }
   | { status: 'fail'; error: string };
 
-/** Builds named targets at a commit. The Docker builder is the real one; tests stub it. */
-export interface LayoutBuilder {
-  build(commit: string, names: string[], fallback?: { tag: string; version: string } | null): Promise<Map<string, BuildResult>>;
+/** A repository other than upstream, built in its own clone without tags (add-fork-layouts D3). */
+export interface ForkRepo {
+  /** Clone directory key, `[a-z0-9-]+`. */
+  id: string;
+  url: string;
 }
 
-/** Runs `scripts/layout/` in Docker. `cacheDir` keeps the anduril clone and the DFPs between runs. */
-export class DockerLayoutBuilder implements LayoutBuilder {
+/** What a commit of a fork holds that ingest needs before building (add-fork-layouts D2). */
+export interface SourceInfo {
+  /** MODELS file at the commit. */
+  models: string;
+  /** Full commit hash. */
+  commit: string;
+  /** LICENSE file at the commit, null when there is none. */
+  license: string | null;
+}
+
+/** Builds named targets at a commit. The Docker builder is the real one; tests stub it. */
+export interface LayoutBuilder {
+  build(commit: string, names: string[], fallback?: { tag: string; version: string } | null, repo?: ForkRepo): Promise<Map<string, BuildResult>>;
+}
+
+/** A builder that can also read a fork's MODELS and LICENSE at a commit. */
+export interface ForkLayoutBuilder extends LayoutBuilder {
+  sourceInfo(commit: string, repo: ForkRepo): Promise<SourceInfo>;
+}
+
+/** Runs `scripts/layout/` in Docker. `cacheDir` keeps the clones and the DFPs between runs. */
+export class DockerLayoutBuilder implements ForkLayoutBuilder {
+  private imageBuilt = false;
+
   constructor(private readonly cacheDir: string) {}
 
-  async build(commit: string, names: string[], fallback?: { tag: string; version: string } | null): Promise<Map<string, BuildResult>> {
-    const ctx = resolve(import.meta.dirname, 'layout');
-    execFileSync('docker', ['build', '-q', '-t', LAYOUT_IMAGE, ctx], { stdio: ['ignore', 'ignore', 'inherit'] });
+  /** Run the container with `args`; returns its /out directory, which the caller removes. */
+  private run(args: string[], env: Record<string, string>): string {
+    if (!this.imageBuilt) {
+      const ctx = resolve(import.meta.dirname, 'layout');
+      execFileSync('docker', ['build', '-q', '-t', LAYOUT_IMAGE, ctx], { stdio: ['ignore', 'ignore', 'inherit'] });
+      this.imageBuilt = true;
+    }
     mkdirSync(this.cacheDir, { recursive: true });
     const out = mkdtempSync(join(tmpdir(), 'anduril-layout-'));
+    const uid = typeof process.getuid === 'function' ? `${process.getuid()}:${process.getgid!()}` : undefined;
     try {
-      const uid = typeof process.getuid === 'function' ? `${process.getuid()}:${process.getgid!()}` : undefined;
-      try {
-        execFileSync('docker', [
-          'run', '--rm',
-          ...(uid ? ['--user', uid, '-e', 'HOME=/tmp'] : []),
-          ...(fallback ? ['-e', `FALLBACK_TAG=${fallback.tag}`, '-e', `FALLBACK_VERSION=${fallback.version}`] : []),
-          '-v', `${resolve(this.cacheDir)}:/cache`, '-v', `${out}:/out`,
-          LAYOUT_IMAGE, commit, ...names,
-        ], { stdio: ['ignore', 'inherit', 'pipe'] });
-      } catch (e) {
-        const stderr = String((e as { stderr?: Buffer }).stderr ?? '').trim().split('\n').pop();
-        throw new Error(stderr || (e as Error).message);
-      }
+      execFileSync('docker', [
+        'run', '--rm',
+        ...(uid ? ['--user', uid, '-e', 'HOME=/tmp'] : []),
+        ...Object.entries(env).flatMap(([k, v]) => ['-e', `${k}=${v}`]),
+        '-v', `${resolve(this.cacheDir)}:/cache`, '-v', `${out}:/out`,
+        LAYOUT_IMAGE, ...args,
+      ], { stdio: ['ignore', 'inherit', 'pipe'] });
+    } catch (e) {
+      rmSync(out, { recursive: true, force: true });
+      const stderr = String((e as { stderr?: Buffer }).stderr ?? '').trim().split('\n').pop();
+      throw new Error(stderr || (e as Error).message);
+    }
+    return out;
+  }
+
+  private static repoEnv(repo?: ForkRepo): Record<string, string> {
+    return repo ? { REPO: repo.url, REPO_ID: repo.id } : {};
+  }
+
+  async build(commit: string, names: string[], fallback?: { tag: string; version: string } | null, repo?: ForkRepo): Promise<Map<string, BuildResult>> {
+    const out = this.run([commit, ...names], {
+      ...DockerLayoutBuilder.repoEnv(repo),
+      ...(fallback ? { FALLBACK_TAG: fallback.tag, FALLBACK_VERSION: fallback.version } : {}),
+    });
+    try {
       const results = new Map<string, BuildResult>();
       for (const line of readFileSync(join(out, 'builds.tsv'), 'utf8').split('\n')) {
         if (!line.trim()) continue;
@@ -70,6 +111,19 @@ export class DockerLayoutBuilder implements LayoutBuilder {
         }
       }
       return results;
+    } finally {
+      rmSync(out, { recursive: true, force: true });
+    }
+  }
+
+  async sourceInfo(commit: string, repo: ForkRepo): Promise<SourceInfo> {
+    const out = this.run([commit], { ...DockerLayoutBuilder.repoEnv(repo), INFO_ONLY: '1' });
+    try {
+      return {
+        models: readFileSync(join(out, 'MODELS'), 'utf8'),
+        commit: readFileSync(join(out, 'commit'), 'utf8').trim(),
+        license: existsSync(join(out, 'LICENSE')) ? readFileSync(join(out, 'LICENSE'), 'utf8') : null,
+      };
     } finally {
       rmSync(out, { recursive: true, force: true });
     }
