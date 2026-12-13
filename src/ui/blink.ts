@@ -36,6 +36,8 @@ export function blinkReadout(modelNumber: string): Raw {
  * year, month and day as groups that stay whole (with their dash) when the row wraps.
  */
 export function blinkDate(buildDate: string): Raw {
+  // a build without release tags has no date to blink: show its commit as text
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(buildDate)) return html`<span class="small">commit ${buildDate.replace(/^0\./, '')}</span>`;
   const groups = buildDate.split('-');
   return html`<span class="blink small" role="img" aria-label="build date ${buildDate}">${groups.map((g, i) =>
     html`<span class="blink-group">${i ? html`<span class="blink-sep" aria-hidden="true">-</span>` : ''}${blinkGroup(g)}</span>`)}</span>`;

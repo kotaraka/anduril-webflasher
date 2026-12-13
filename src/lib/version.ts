@@ -9,6 +9,11 @@
  * model `1632dd20` is stored as `1632==20`. Those characters are accepted here and
  * decoded back, so the reported model number equals the one in `MODELS`.
  *
+ * Builds made from a checkout without release tags, as forks such as loneoceans/anduril are,
+ * store `MODEL_NUMBER ".0." COMMIT`: `bin/version-string.sh` falls back to `0.<git hash>` when
+ * `git describe` finds no tag, e.g. `0461.0.7b19a51`. Such a build has no date; its build is
+ * reported as `0.<hash>` and `commit` holds the hash.
+ *
  * Older Anduril builds (seen on a 2021 Emisar D4v2, attiny1634) store the version as
  * `VERSION_NUMBER MODEL_NUMBER` without a dot: `202112130113` is build 2021-12-13 of model
  * 0113 (change add-isp-usbasp, design D7). Twelve digits match by accident more easily, so
@@ -21,8 +26,10 @@ export interface VersionInfo {
   raw: string;
   /** Decoded model number (as written in MODELS). */
   modelNumber: string;
-  /** Build date `YYYY-MM-DD`. */
+  /** Build date `YYYY-MM-DD`, or `0.<hash>` for a build without release tags (see `commit`). */
   buildDate: string;
+  /** Git commit of a build without release tags (`0461.0.7b19a51` -> `7b19a51`). */
+  commit?: string;
   /** Development suffix such as `+158#1`, if present. */
   devSuffix?: string;
   isDevBuild: boolean;
@@ -43,7 +50,11 @@ const VERSION_RE = new RegExp(
   'g',
 );
 
+const COMMIT_RE = new RegExp(`(?<![${MODEL_CHARS}])([0-9][${MODEL_CHARS}]{3,7})\\.0\\.([0-9a-f]{7,40})(?![0-9a-z])`, 'g');
 const LEGACY_RE = /(?<!\d)(\d{4})(\d{2})(\d{2})(\d{4})(?!\d)/g;
+
+/** True when a build is a `YYYY-MM-DD` date (not `0.<hash>`). */
+export const isDateBuild = (build: string): boolean => /^\d{4}-\d{2}-\d{2}$/.test(build);
 
 function isValidDate(y: number, m: number, d: number): boolean {
   const t = new Date(Date.UTC(y, m - 1, d));
@@ -95,6 +106,11 @@ export function extractVersion(flash: Uint8Array, isKnownModel?: (modelNumber: s
     if (m[3]) info.devSuffix = m[3];
     seen.set(raw, info);
   }
+  for (const m of text.matchAll(COMMIT_RE)) {
+    const raw = m[0];
+    if (seen.has(raw)) continue;
+    seen.set(raw, { raw, modelNumber: decodeModelNumber(m[1]), buildDate: `0.${m[2]}`, commit: m[2], isDevBuild: false });
+  }
   if (seen.size === 0 && isKnownModel) {
     for (const m of text.matchAll(LEGACY_RE)) {
       const [raw, y, mo, d, model] = m;
@@ -116,12 +132,15 @@ export function releaseDate(tag: string): string | null {
 
 /**
  * Model number and build date of a version string as `extractVersion` reports it: the dotted
- * form (`0453.2026-10-26`, `1632==20.2026-10-26`, `0452.2025-07-07+158#1`) or the legacy form
+ * form (`0453.2026-10-26`, `1632==20.2026-10-26`, `0452.2025-07-07+158#1`), the commit form of
+ * a build without release tags (`0461.0.7b19a51`, build `0.7b19a51`) or the legacy form
  * (`202112130113`). Null for anything else (add-defaults-match D4).
  */
 export function parseVersionString(raw: string): { modelNumber: string; buildDate: string } | null {
   const dotted = new RegExp(`^([0-9][${MODEL_CHARS}]{3,7})\\.(\\d{4}-\\d{2}-\\d{2})(\\+\\d+#\\d+)?$`).exec(raw);
   if (dotted) return { modelNumber: decodeModelNumber(dotted[1]), buildDate: dotted[2] };
+  const commit = new RegExp(`^([0-9][${MODEL_CHARS}]{3,7})\\.0\\.([0-9a-f]{7,40})$`).exec(raw);
+  if (commit) return { modelNumber: decodeModelNumber(commit[1]), buildDate: `0.${commit[2]}` };
   const legacy = /^(\d{4})(\d{2})(\d{2})(\d{4})$/.exec(raw);
   if (legacy && isValidDate(+legacy[1], +legacy[2], +legacy[3])) {
     return { modelNumber: legacy[4], buildDate: `${legacy[1]}-${legacy[2]}-${legacy[3]}` };

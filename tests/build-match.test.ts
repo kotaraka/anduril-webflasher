@@ -148,6 +148,15 @@ describe('matchBuild by defaults (add-defaults-match 4.2)', () => {
     expect(tie).toMatchObject({ manifest: { tag: 'r2026-09-12' } });
   });
 
+  it('matches a build without release tags (MODEL.0.<hash>) by defaults, newest release first', async () => {
+    const bytes = [...new TextEncoder().encode('xx0461.0.7b19a51\0'), 0x11, ...D, 0x22, ...Array(16).fill(0xff)];
+    const a = dated('r-old', '2026-02-26', [{ ...lume('0461.2026-02-26', 'attiny1616'), modelNumber: '0461' }]);
+    const b = dated('loneoceans', '2026-10-22', [{ ...lume('0461.2026-10-22', 'attiny1616'), modelNumber: '0461' }]);
+    const layouts = { 'r-old/layouts/lume.json': layoutWith(D), 'loneoceans/layouts/lume.json': layoutWith(D) };
+    const r = await matchBuild({ flash: Uint8Array.from(bytes), versionString: '0461.0.7b19a51', mcu: 'attiny1616' }, catalog([], [a, b], layouts).src);
+    expect(r).toMatchObject({ kind: 'matched', evidence: 'defaults', manifest: { tag: 'loneoceans' } });
+  });
+
   it('is ambiguous when the found layouts disagree', async () => {
     const D2 = [...D.slice(0, 19), 0x55];
     const flash = Uint8Array.from([...vendorFlash(D), 0x33, ...D2, 0x33]);

@@ -1,5 +1,5 @@
 import { isBrowserFlashable, type ManifestEntry, type ReleaseManifest } from '../lib/manifest';
-import type { VersionInfo, VersionResult } from '../lib/version';
+import { isDateBuild, type VersionInfo, type VersionResult } from '../lib/version';
 
 export type Identification =
   /** Model found in the release with a matching MCU. */
@@ -32,7 +32,7 @@ export function identify(detectedMcu: string, version: VersionResult, manifest: 
   if (!isBrowserFlashable(entry)) return { kind: 'not-flashable', version: v, entry };
 
   const rel = manifest.releaseDate;
-  const status = rel !== null && v.buildDate < rel ? 'update' : 'up-to-date';
+  const status = rel !== null && isDateBuild(v.buildDate) && v.buildDate < rel ? 'update' : 'up-to-date';
   return { kind: 'identified', version: v, entry, status };
 }
 

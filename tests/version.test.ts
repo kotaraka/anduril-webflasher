@@ -16,6 +16,18 @@ const flashWith = (...strings: string[]) => {
 };
 
 describe('extractVersion', () => {
+  it('reads MODEL.0.<hash> of a build without release tags (loneoceans fork)', () => {
+    const r = extractVersion(flashWith('0461.0.7b19a51'));
+    expect(r.status).toBe('found');
+    if (r.status !== 'found') return;
+    expect(r.version).toMatchObject({ raw: '0461.0.7b19a51', modelNumber: '0461', buildDate: '0.7b19a51', commit: '7b19a51', isDevBuild: false });
+  });
+
+  it('does not take a dotted date for a commit build', () => {
+    const r = extractVersion(flashWith('0453.2026-10-26'));
+    expect(r.status === 'found' && r.version.commit).toBe(undefined);
+  });
+
   it('finds 0453.2026-10-26 in the fireflies-lume10 release hex', () => {
     const { data } = parseIntelHex(fixture('r2026-10-26', 'anduril.r2026-10-26.fireflies-lume10.hex'));
     const r = extractVersion(data);
@@ -129,5 +141,12 @@ describe('parseVersionString (add-defaults-match 4.2)', () => {
   });
   it('is null for anything else', () => {
     for (const s of ['', 'x0453.2026-10-26', '0453.2026-10-26 ', '202113130113', '0453']) expect(parseVersionString(s)).toBeNull();
+  });
+});
+
+describe('parseVersionString (commit form)', () => {
+  it('parses 0461.0.7b19a51', () => {
+    expect(parseVersionString('0461.0.7b19a51')).toEqual({ modelNumber: '0461', buildDate: '0.7b19a51' });
+    expect(parseVersionString('0461.0.xyz')).toBe(null);
   });
 });
