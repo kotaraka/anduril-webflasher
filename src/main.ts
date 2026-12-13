@@ -9,7 +9,7 @@ import { FavouritesHub } from './lib/favourites';
 import { IdbFavouritesStore } from './lib/favourites-idb';
 import { webSerialSupported } from './workflow/updi-programmer';
 import { browserPlatform, webUsb } from './workflow/usbasp-programmer';
-import { grantedAdapters, openAdapter, singleGranted, type AdapterEnv } from './workflow/adapter';
+import { offeredAdapter, openAdapter, type AdapterEnv } from './workflow/adapter';
 import { CatalogView } from './ui/catalog-view';
 import { WizardView } from './ui/wizard-view';
 import { OverviewModel } from './ui/overview-model';
@@ -67,7 +67,7 @@ const wizard = new WizardView($('wizard'), wf, {
   usbSupported,
   platform: adapters.platform,
   onError: showError,
-  grantedAdapter: fake ? undefined : async () => singleGranted(await grantedAdapters(adapters))?.kind ?? null,
+  grantedAdapter: fake ? undefined : () => offeredAdapter(adapters),
 });
 // Plugging a granted adapter in or out changes whether "connect" can skip the chooser.
 for (const target of [adapters.usb, adapters.serial] as unknown as (EventTarget | null)[]) {

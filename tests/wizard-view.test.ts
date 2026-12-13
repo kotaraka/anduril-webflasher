@@ -133,6 +133,54 @@ describe('wizard frame: start over', () => {
   });
 });
 
+describe('wizard: reconnect reopens the last adapter (reopen-last-adapter D3, D4)', () => {
+  function choiceSetup(opts: FakeOptions = {}) {
+    const choices: (string | undefined)[] = [];
+    let offered: 'updi' | 'usbasp' | null = null;
+    const wf = new Workflow({
+      programmer: async (choice) => { choices.push(choice); offered = 'updi'; return new FakeProgrammer({ flash: firmware('0631', '2025-01-01'), ...opts }); },
+      loadHex: async (e) => hexOf(e),
+      library: new MemoryLibrary(),
+    });
+    wf.setManifest(manifest);
+    const root = { addEventListener() {}, innerHTML: '', querySelector: () => null } as unknown as HTMLElement;
+    const view = new WizardView(root, wf, { serialSupported: true, usbSupported: true, onError: () => {}, grantedAdapter: async () => offered });
+    const act = (a: string) => (view as any).act(a) as Promise<void>;
+    return { wf, view, choices, act, out: () => view.markup(wf.state) };
+  }
+
+  it('reconnects with "last" after the user picked the port in the chooser', async () => {
+    const t = choiceSetup();
+    await t.act('connect-updi');
+    await t.wf.backup();
+    await t.act('connect');
+    expect(t.choices).toEqual(['updi', 'last']);
+  });
+
+  it('tries again with "last" after no light was found', async () => {
+    const t = choiceSetup({ absent: true });
+    await t.act('connect-updi');
+    expect(t.wf.state.phase.name).toBe('no-device');
+    expect(t.out()).toContain('data-action="connect"');
+    await t.act('connect');
+    expect(t.choices).toEqual(['updi', 'last']);
+  });
+
+  it('offers the adapter used before after start over, and connects only when pressed', async () => {
+    const t = choiceSetup();
+    await t.act('connect-updi');
+    await t.wf.backup();
+    await t.act('start-over');
+    expect(t.wf.state.phase.name).toBe('disconnected');
+    const out = t.out();
+    expect(out).toMatch(/connect the UPDI adapter/);
+    expect(out.indexOf('data-action="connect-auto"')).toBeLessThan(out.indexOf('data-action="connect-updi"'));
+    expect(t.choices).toEqual(['updi']);
+    await t.act('connect-auto');
+    expect(t.choices).toEqual(['updi', 'last']);
+  });
+});
+
 describe('wizard frame: the display carries model and build (display-dedupe)', () => {
   it('shows the release status on the display and names only the release on the flash key', async () => {
     const t = setup();

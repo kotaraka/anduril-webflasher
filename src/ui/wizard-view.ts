@@ -81,8 +81,6 @@ export class WizardView {
   private drag: DragHandle | null = null;
   /** The adapter a "connect" reuses without a chooser; null: offer both adapter keys. */
   private reuse: 'updi' | 'usbasp' | null = null;
-  /** The adapter of the last connect, for "try again" and "reconnect". */
-  private lastChoice: AdapterChoice | undefined;
 
   constructor(private root: HTMLElement, private wf: Workflow, private opts: WizardOptions) {
     const pointerDown = trackPointer(root);
@@ -174,8 +172,7 @@ export class WizardView {
     this.render(this.wf.state);
   }
 
-  private connect(choice: AdapterChoice | undefined): Promise<void> {
-    this.lastChoice = choice;
+  private connect(choice: AdapterChoice): Promise<void> {
     return this.run(async () => {
       await this.wf.connect(choice);
       await this.refreshGranted();
@@ -193,8 +190,10 @@ export class WizardView {
   private act(action: string): Promise<void> {
     const wf = this.wf;
     switch (action) {
-      case 'connect': return this.connect(this.lastChoice ?? (this.reuse ? 'auto' : undefined));
-      case 'connect-auto': return this.connect('auto');
+      // Reconnect, try again and the one-press key reopen the adapter opened last; with none
+      // opened yet, 'last' is 'auto'. Only the two adapter keys open a chooser (reopen-last-adapter D3).
+      case 'connect': return this.connect('last');
+      case 'connect-auto': return this.connect('last');
       case 'connect-updi': return this.connect('updi');
       case 'connect-usbasp': return this.connect('usbasp');
       case 'start-over': return this.run(() => this.startOver());
