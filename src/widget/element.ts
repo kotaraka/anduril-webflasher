@@ -5,7 +5,7 @@
  * session changes into `state` and `backup` events.
  */
 import {
-  AndurilLightError, Session, type AdapterHint, type BackupHandover, type ReadOptions, type ReadResult, type SessionState,
+  AndurilLightError, Session, type AdapterHint, type BackupHandover, type FlashOptions, type FlashResult, type ReadOptions, type ReadResult, type SessionState,
   type WriteEepromOptions, type WriteEepromResult, type WriteOptions, type WriteResult,
 } from '../core/session';
 import { catalogSource } from '../lib/catalog-source';
@@ -85,7 +85,13 @@ export class AndurilLightElement extends HTMLElement {
       hexImage: (e, m) => this.catalog().hexImage(e, m),
       layout: (m, p) => this.catalog().layout(m, p),
     };
-    this.session = new Session({ open: () => this.open(), catalog: delegating });
+    const el = this;
+    this.session = new Session({
+      open: () => this.open(),
+      catalog: delegating,
+      // The flasher page is the site the catalog comes from (add-widget-flash D6).
+      get flasherUrl() { return el.flasherUrl(); },
+    });
     this.adoptStyles();
     this.shadow.addEventListener('click', (e) => this.onClick(e));
     this.session.onBackup((h) => this.dispatchEvent(new CustomEvent<BackupHandover>('backup', { detail: h })));
@@ -117,6 +123,23 @@ export class AndurilLightElement extends HTMLElement {
     return this.start(opts?.adapter, () => this.session.writeEeprom(opts));
   }
 
+  /**
+   * Flash firmware (add-widget-flash): the latest catalog release, a named catalog build or the
+   * page's own hex, after a backup and the user's confirmation here; optionally the settings in
+   * the same call.
+   */
+  flash(opts: FlashOptions): Promise<FlashResult> {
+    return this.start(opts?.adapter, () => this.session.flash(opts));
+  }
+
+  /**
+   * Retry a failed flash on the same light (add-widget-flash D6): resolves like `flash()`, rejects
+   * with `invalid-options` when nothing is pending.
+   */
+  retry(): Promise<FlashResult> {
+    return this.start(undefined, () => this.session.retry());
+  }
+
   /** Called with each new backup and awaited before the confirmation; its result is the keep lamp's word (D10). */
   get keepBackup(): Session['keepBackup'] {
     return this.session.keepBackup;
@@ -135,6 +158,15 @@ export class AndurilLightElement extends HTMLElement {
 
   private base(): string {
     return this.getAttribute('catalog')?.trim() || defaultCatalogBase(import.meta.url);
+  }
+
+  /** The flasher page: the catalog's site root. */
+  private flasherUrl(): string {
+    try {
+      return new URL(this.base(), globalThis.location?.href).href;
+    } catch {
+      return this.base();
+    }
   }
 
   private catalog(): CatalogSource {
@@ -265,6 +297,13 @@ export class AndurilLightElement extends HTMLElement {
         // D9: only the user's own press writes; a click dispatched by a script does nothing.
         if (this.isTrusted(e) && this.armed) this.session.confirm();
         return;
+      case 'retry-flash':
+        // Reconnect and check the light; the retry itself needs the trusted press on the armed key (D6).
+        if (!this.session.busy) {
+          this.activated = true;
+          this.session.retry().catch(() => undefined);
+        }
+        return;
       case 'confirm-cancel':
         this.session.cancel();
         return;
@@ -310,7 +349,7 @@ export class AndurilLightElement extends HTMLElement {
     this.render();
     const p = s.phase;
     const progress = 'progress' in p ? p.progress : null;
-    const key = `${p.name}:${'section' in p ? p.section : ''}:${progress ? `${progress.done}/${progress.total}` : ''}`;
+    const key = `${p.name}:${'section' in p ? p.section : ''}:${'stage' in p ? p.stage : ''}:${progress ? `${progress.done}/${progress.total}` : ''}`;
     if (p.name === this.lastPhase && key === this.lastProgress) return;
     this.lastPhase = p.name;
     this.lastProgress = key;
@@ -318,6 +357,7 @@ export class AndurilLightElement extends HTMLElement {
       detail: {
         phase: p.name,
         ...('section' in p ? { section: p.section } : {}),
+        ...('stage' in p ? { stage: p.stage } : {}),
         ...(progress ? { done: progress.done, total: progress.total } : {}),
         ...(p.name === 'failed' ? { code: p.code, message: p.message } : {}),
       },
@@ -340,6 +380,7 @@ export class AndurilLightElement extends HTMLElement {
       state: this.session.state, apis: this.apis(), waitingForConnect: !!this.waiting, busy: this.session.busy, armed: this.armed,
       // The page is named by the host name the browser supplies, which the host cannot choose (add-host-layout-write D4).
       host: testHooks?.hostname ? testHooks.hostname() : location.hostname,
+      flasherUrl: this.flasherUrl(),
     }).html;
     this.shadow.innerHTML = html;
     if (this.styleEl) this.shadow.prepend(this.styleEl);

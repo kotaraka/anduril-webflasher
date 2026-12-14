@@ -1,7 +1,7 @@
 # `<anduril-light>`: read and write a light from your own page
 
-`<anduril-light>` is a web component that lets another web page read an Anduril light and
-write its settings, with the same safety rules as the
+`<anduril-light>` is a web component that lets another web page read an Anduril light,
+write its settings and flash its firmware, with the same safety rules as the
 [flasher](https://zeroflow.github.io/anduril-webflasher/)'s own settings editor: a full
 backup before every write, a build match over every flash byte, a layout check, the user's
 confirmation inside the component, only changed bytes written, and a read-back compare.
@@ -14,6 +14,7 @@ A working example is published with the site:
 - [read()](#read)
 - [write()](#write)
 - [writeEeprom()](#writeeeprom)
+- [flash()](#flash)
 - [Host requirements](#host-requirements)
 - [The backup](#the-backup)
 - [Events](#events)
@@ -391,6 +392,152 @@ If your layout is wrong for the light (for example a vendor build with the same 
 but other options), the user's settings can end up wrong. The backup taken before the write
 holds the previous EEPROM, and Anduril's factory reset restores the build's defaults.
 
+## flash()
+
+`flash()` writes firmware to the connected light: the latest catalog release for its model, a
+named catalog build, or your page's own Intel HEX. A chip erase clears the settings too, so a
+flashed light starts on the new firmware's defaults unless you hand `flash()` the settings to
+write right after it.
+
+```js
+const r = await light.flash({ source: 'latest' });
+// r: { source: 'catalog', model: '0631', build: '2026-12-11', name: 'sofirn-sp10-pro',
+//      layout: {...}, evidence: 'identical', hexWarnings: [], flashVerified: true }
+```
+
+| Option | Type | |
+|---|---|---|
+| `source` | `'latest'`, `{ build, model? }` or `{ hex }` | required, see below |
+| `hexMode` | `'enforce'`, `'advise'` or `'skip'` | default `'advise'` |
+| `eeprom` | `{ bytes, layoutMode? }` | settings written after the flash (1-step), see below |
+| `require` | object | [host requirements](#host-requirements) |
+| `adapter` | `'updi'` or `'usbasp'` | as for `read()` |
+
+The options are read once, when you call. Unknown or malformed options reject with
+`invalid-options`, and a hex that is not Intel HEX, is empty, or has data beyond the flash of
+every light the flasher knows rejects with `invalid-image`. In both cases nothing is
+connected.
+
+### Sources
+
+- `'latest'`: the newest catalog release for the light's model number, taken from the version
+  string in the backup. A light whose flash holds no version string has no model to look up:
+  `unknown-build`. Name the model with `{ build, model }` instead.
+- `{ build: '2026-10-26', model: '0631' }`: that catalog build. `model` defaults to the light's.
+  A combination the catalog does not have rejects with `unknown-build`.
+- `{ hex }`: your firmware, as Intel HEX text or the bytes of the `.hex` file.
+
+A catalog source that cannot be fetched rejects with `catalog`. Your own hex works without the
+catalog, except in `hexMode: 'enforce'`, which needs it to know the model.
+
+### hexMode
+
+`hexMode` decides how much the version string in the firmware has to agree with the light (the
+model in the light's backup and its detected MCU):
+
+| The firmware's version string | `enforce` | `advise` (default) | `skip` |
+|---|---|---|---|
+| names the light's own model | flashed | flashed | flashed |
+| missing (or more than one) | rejects (`unknown-build`) | warning, flashed | flashed |
+| names a model the catalog does not know | rejects (`unknown-build`) | warning, flashed | flashed |
+| names another model, or the light reports none | rejects (`mismatch`, `field: 'model'`) | warning with both models, flashed | flashed |
+| names a model whose catalog MCU is not the light's | rejects (`mismatch`, `field: 'mcu'`) | warning, flashed | flashed |
+| The confirmation names | the light and the firmware | the light, the firmware and the warnings | the light only (for every source) |
+
+`'latest'` always passes. A named catalog build of another model is checked like your own hex.
+The warnings the user confirmed come back in `hexWarnings`.
+
+**Never relaxed by any mode:** the full backup, handed to your page before anything is erased;
+the trusted press on an armed key; the firmware has to fit the detected chip's flash
+(`invalid-image`); fuses are never written; the flash is read back and compared; a locked light
+is refused (`locked`); the confirmation names your page by its host name; and after the press
+the EEPROM is read again (`light-changed` when it changed).
+
+### Settings: 1-step or 2-step
+
+**1-step:** pass `eeprom: { bytes, layoutMode? }` and the settings are written right after the
+verified flash:
+
+```js
+const r = await light.read();
+const result = await light.flash({ source: 'latest', eeprom: { bytes: r.eeprom } });
+// result.settings: { bytes: [...], layoutChecked: true, layoutWarnings: [], eeprom: Uint8Array }
+```
+
+The image is taken to be made for the build being flashed, so there is no `madeFor`. It is
+laid over an erased EEPROM (`0xFF`), and `layoutMode` works as in
+[`writeEeprom()`](#writeeeprom), against the layout of the **new** build: a catalog source gives
+it directly, your own hex is matched against the catalog the way `read()` matches a flash.
+Every check of the firmware and of the settings runs before the chip is erased: an image that
+`layoutMode: 'enforce'` refuses rejects the whole call with nothing erased. Without a layout
+for the new firmware, `enforce` rejects (`unknown-build`), `advise` warns and writes, `skip`
+writes. One confirmation covers firmware and settings.
+
+Carrying settings from one build to another is your page's job: the bytes are written as you
+give them. `r.eeprom` from `read()` fits the new build only when its layout is the same; when
+it is not, `layoutMode: 'enforce'` refuses it, and `advise` writes it after a warning.
+
+**2-step:** call `flash()` without `eeprom`; the light starts on the firmware's defaults. Then
+call `writeEeprom()` with `madeFor` naming the flashed build. It reads a new backup first (the
+backup of the old firmware no longer describes the light). Let your users choose either way if
+you like.
+
+### The confirmation
+
+One confirmation, its **flash** key pressable 0.7 s after it appears and only by the user's own
+press. It names your page by host name and has up to two sections:
+
+- **Firmware:** the light (model, name, build) and the firmware: the catalog build, or for your
+  hex "example.org gives firmware 0631 2024-04-20 for the connected light" (or that it has no
+  version string), then the `hexMode` warnings. In `skip`, only the light.
+- **Settings** (1-step): the number of bytes, the catalog build they were checked against or
+  the `layoutMode` warnings, and that the light's current settings are erased and the backup
+  holds them. Without `eeprom`: that the settings are reset to the new firmware's defaults.
+
+### The result
+
+| Field | |
+|---|---|
+| `source` | `'catalog'` or `'host'` |
+| `model`, `build`, `name`, `layout`, `evidence` | the new firmware, as `read()` reports a light (`name`, `layout`, `evidence` are null for firmware the catalog does not have) |
+| `hexWarnings` | the warnings the user confirmed (`[]` without any) |
+| `flashVerified` | always `true` (a failed read-back rejects) |
+| `settings` | 1-step only: `bytes` (the bytes written over the erased EEPROM), `layoutChecked`, `layoutWarnings`, `eeprom` (read back) |
+
+### When a flash fails: retry and restore
+
+A lost connection or a read-back that differs rejects with `connection` or `verify`, with
+`detail: { stage: 'flash' | 'settings', retry: true }`. The message tells the user to reconnect
+and retry, and, when the firmware stage failed, to restore the backup ZIP on the flasher page if
+the light stays dark. When only the settings stage failed, the firmware is verified and the
+light runs on its defaults.
+
+The component keeps the failed flash **in memory only**: the firmware, the settings and the
+backup from before. It shows a **reconnect and retry** key (just **retry** after a failed
+read-back on an open connection). After the reconnect it checks that the light is the one whose
+flash failed: the same MCU and signature, the same serial number where the chip has one, and a
+flash that holds either the backup's firmware or pages of the new firmware and erased pages,
+with at most two other pages (the page being written when the connection was cut, or one that
+failed the read-back). Then one press of the armed **retry** key runs the flash again (only the
+settings, when the flash was verified). No second review, no hex mode check, no new backup event.
+
+The retry can run as often as it fails: a retry that fails again offers the key again. The key
+also stays when the reconnect finds no adapter or no light, and when the user cancels the
+retry's confirmation.
+
+`el.retry()` lets your page do the same and wait: it resolves like `flash()`, rejects with
+`invalid-options` when no flash failed, and with `light-changed` when another light is on the
+adapter. When the user uses the component's own key, the outcome reaches you through `state`
+events (and `el.state.retry` is null again).
+
+The failed flash is dropped by **start over**, by removing the element, by a page reload, by
+any other call (`read()`, `write()`, `writeEeprom()`, `flash()`), and when the reconnected light
+fails the check. The component then points to restoring the backup ZIP on the flasher page.
+Your page should keep the backup it was handed (see [the backup](#the-backup)): it is the way
+back for a light that stays dark.
+
+The manual test procedure for `flash()` and `retry()` is in [testing-flash.md](testing-flash.md).
+
 ## Host requirements
 
 `read()`, `write()` and `writeEeprom()` take an optional `require` to accept only certain lights:
@@ -456,10 +603,12 @@ request except fetching the catalog.
 | Event | `detail` |
 |-------|----------|
 | `backup` | `{ backup, zipName, zip() }`, once per backup read, before any write. |
-| `state` | `{ phase, section?, done?, total?, code?, message? }` on every change of step or progress. |
+| `state` | `{ phase, section?, stage?, done?, total?, code?, message? }` on every change of step or progress. |
 
-`phase` is one of `idle`, `connecting`, `reading`, `ready`, `confirming`, `writing`,
-`verifying`, `failed`. While `reading`, `section` is the memory being read (`flash`, `eeprom`,
+`phase` is one of `idle`, `connecting`, `reading`, `ready`, `confirming`, `flashing`, `writing`,
+`verifying`, `failed`. While `flashing`, `stage` is `erase`, `write` (`done` and `total` count
+pages) or `verify` (bytes of the flash read back); the settings of a 1-step flash are `writing`
+and `verifying`. While `reading`, `section` is the memory being read (`flash`, `eeprom`,
 `fuses`, `userrow`, `lock`) or `catalog` while the build is matched, with `done` and `total`
 in bytes. While `writing` and `verifying`, `done` and `total` count bytes (`verifying`: the
 EEPROM read back). `failed` (after a
@@ -492,15 +641,15 @@ import { AndurilLightError, ERROR_CODES } from 'https://zeroflow.github.io/andur
 | `unsupported-browser` | Neither Web Serial nor WebUSB. |
 | `no-adapter` | The user closed the device chooser or the connect keys, or the adapter could not be opened. |
 | `no-light` | The adapter opened, but no light answered, or the chip is not an MCU of any catalog light. The component shows the same advice as the flasher. |
-| `locked` | The light's lock bits prevent reading. Nothing is erased; unlocking needs the flasher. |
-| `unknown-build` | `write()`: the catalog was read, and the light's build or the `madeFor` build is not in it with a layout. `writeEeprom()` (layout mode `enforce` only): the light's build is not in the catalog with a layout, or was matched by its default values and its settings do not fit that layout. |
-| `catalog` | `write()`, `writeEeprom()` in layout mode `enforce`: the catalog could not be read (offline, mirror down, your CSP). `read()` resolves instead, with `catalogError`; `writeEeprom()` in layout mode `advise` (the default) states it in the confirmation, in `skip` does not need it. |
-| `mismatch` | A [host requirement](#host-requirements) differs, the layouts of image and light differ, or (`writeEeprom()` in version mode `strict`) the light's version string differs from `madeFor` or is missing. `detail.field`, `detail.expected` and `detail.found` name the difference; for a layout difference they are display text (e.g. `field ramp_ceils`, `settings size`, `channel modes`), not a format to parse. |
-| `invalid-image` | `write()`: no `madeFor`, no image, or the image is too short, lacks the marker or holds a value out of range (`detail.problems`). `writeEeprom()`: no image, broken Intel HEX, an image larger than the EEPROM, and (layout mode `enforce`) a value out of range, no marker, or bytes changed outside the settings block. |
-| `invalid-options` | `writeEeprom()`: a missing or malformed `madeFor` (a build that is neither `YYYY-MM-DD` nor `0.<commit>`), an unknown `version` or `layoutMode`, the option `layout` (it is `layoutMode`), or a note that is not text of at most 500 characters. Nothing was connected. |
-| `light-changed` | `write()`, `writeEeprom()`: after the user pressed write, the light's EEPROM differed from the one the write was planned from. Nothing was written; the next call reads a new backup. |
-| `connection` | The connection was lost while reading or writing. No partial backup is handed over; after a lost write the backup from before it holds the previous settings. |
-| `verify` | The settings read back differ from those written (`detail.field`: the first difference; for a write without the flasher's layout the offset, e.g. `0x1F`). |
+| `locked` | The light's lock bits prevent reading. Nothing is erased (also by `flash()`); unlocking needs the flasher. |
+| `unknown-build` | `write()`: the catalog was read, and the light's build or the `madeFor` build is not in it with a layout. `writeEeprom()` (layout mode `enforce` only): the light's build is not in the catalog with a layout, or was matched by its default values and its settings do not fit that layout. `flash()`: `'latest'` on a light without a version string, a catalog build that does not exist, in hex mode `enforce` a firmware without a version string or of an unknown model, and in layout mode `enforce` settings for a firmware without a layout. |
+| `catalog` | `flash()` from a catalog source, or with your hex in hex mode `enforce`; `write()`, `writeEeprom()` in layout mode `enforce`: the catalog could not be read (offline, mirror down, your CSP). `read()` resolves instead, with `catalogError`; `writeEeprom()` in layout mode `advise` (the default) states it in the confirmation, in `skip` does not need it. |
+| `mismatch` | A [host requirement](#host-requirements) differs, the layouts of image and light differ, or (`writeEeprom()` in version mode `strict`) the light's version string differs from `madeFor` or is missing, or (`flash()` in hex mode `enforce`) the firmware is for another model (`field: 'model'`, `expected` the light's or `none`, `found` the firmware's) or MCU (`field: 'mcu'`). `detail.field`, `detail.expected` and `detail.found` name the difference; for a layout difference they are display text (e.g. `field ramp_ceils`, `settings size`, `channel modes`), not a format to parse. |
+| `invalid-image` | `write()`: no `madeFor`, no image, or the image is too short, lacks the marker or holds a value out of range (`detail.problems`). `writeEeprom()`: no image, broken Intel HEX, an image larger than the EEPROM, and (layout mode `enforce`) a value out of range, no marker, or bytes changed outside the settings block. `flash()`: a hex that is not Intel HEX, empty or beyond every flash (before connecting), firmware larger than the light's flash, or settings refused as for `writeEeprom()`. |
+| `invalid-options` | `writeEeprom()`: a missing or malformed `madeFor` (a build that is neither `YYYY-MM-DD` nor `0.<commit>`), an unknown `version` or `layoutMode`, the option `layout` (it is `layoutMode`), or a note that is not text of at most 500 characters. `flash()`: an unknown option, source, `hexMode` or `layoutMode`. Nothing was connected. `retry()`: no failed flash to retry. |
+| `light-changed` | `retry()`: the reconnected light is not the one whose flash failed (the failed flash is dropped). `write()`, `writeEeprom()`, `flash()`: after the user pressed write or flash, the light's EEPROM differed from the one the write was planned from. Nothing was written; the next call reads a new backup. |
+| `connection` | The connection was lost while reading or writing. No partial backup is handed over; after a lost write the backup from before it holds the previous settings. After `flash()`: `detail.stage` and `detail.retry`, see [retry and restore](#when-a-flash-fails-retry-and-restore). |
+| `verify` | The settings read back differ from those written (`detail.field`: the first difference; for a write without the flasher's layout the offset, e.g. `0x1F`). After `flash()`: the flash or the settings read back differ; `detail.stage` and `detail.retry`. |
 
 New codes may be added within v1; treat an unknown code like `connection`.
 
@@ -510,8 +659,9 @@ The component shows the flasher's display (model and name, MCU, signature, seria
 flash size, build), a status line with lamps for the adapter, your page's keeping of the
 backup and the ZIP, the current step with a progress bar, the confirmation with every change,
 and the result ("settings written and verified" with the number of changes, or "{n} bytes
-written and verified" after a `writeEeprom()` without the flasher's layout). Its keys are the
-connect keys, **save ZIP** and **start over**. Start over disconnects and discards the session
+written and verified" after a `writeEeprom()` without the flasher's layout, "firmware written and
+verified" after a `flash()`). After a flash the display shows the new firmware. Its keys are the
+connect keys, **save ZIP**, **start over**, and after a failed flash **reconnect and retry**. Start over disconnects and discards the session
 backup (a running read or write is let finish first). Removing the element from the page does
 the same and settles a waiting call: `no-adapter` for the connect keys, `cancelled` for a
 confirmation. Moving the element within the page keeps the session.
@@ -566,7 +716,8 @@ constructable stylesheets fall back to a `<style>` element in the shadow root, w
 ## The v1 promise
 
 Within `widget/v1/` the component changes only additively: new optional parameters, new result
-fields, new events and new error codes. The catalog paths it reads (`releases.json`, the
+fields, new events and new error codes. `flash()` and `retry()` were added this way: nothing
+changed for pages that only read and write settings. The catalog paths it reads (`releases.json`, the
 release manifests, `hex/` and `layouts/` below each release) and the layout format stay
 compatible as long as v1 is published. A breaking change gets `widget/v2/`, and v1 stays
 published.

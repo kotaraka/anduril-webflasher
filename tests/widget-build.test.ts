@@ -30,6 +30,8 @@ describe('widget build', () => {
       expect(customElements.get('anduril-light')).toBeUndefined();
       const mod = await import(/* @vite-ignore */ pathToFileURL(file).href);
       expect(customElements.get('anduril-light')).toBe(mod.AndurilLightElement);
+      // add-widget-flash: flash() and retry() are on the element
+      for (const m of ['read', 'write', 'writeEeprom', 'flash', 'retry']) expect(typeof mod.AndurilLightElement.prototype[m]).toBe('function');
       // "write" checks the event itself: no test hook stands in for isTrusted in the build
       expect(code).toMatch(/isTrusted\((\w+)\)\s*\{\s*return \1\.isTrusted;?\s*\}/);
       const el = document.createElement('anduril-light');

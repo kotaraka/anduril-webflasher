@@ -6,7 +6,7 @@
   <title>&lt;anduril-light&gt; example</title>
   <!--
     The smallest integration of <anduril-light> (docs/widget.md): one module script, one
-    element, read(), write() and writeEeprom(). A host on another site loads the module from
+    element, read(), write(), writeEeprom() and flash(). A host on another site loads the module from
     https://zeroflow.github.io/anduril-webflasher/widget/v1/anduril-light.js instead.
   -->
   <script type="module" src="../widget/v1/anduril-light.js"></script>
@@ -68,6 +68,44 @@
   </fieldset>
 
   <fieldset>
+    <legend>Flash firmware</legend>
+    <p><code>flash()</code> writes firmware after a backup and the user's confirmation. The hex mode
+      decides how much the version string in the firmware has to agree with the light:
+      <code>enforce</code> requires the light's own model, <code>advise</code> warns and flashes,
+      <code>skip</code> just flashes. The chip erase also clears the settings; they can be written
+      again in the same call.</p>
+    <label><input type="radio" name="fw-source" value="latest" checked> latest catalog release for the light's model</label>
+    <label><input type="radio" name="fw-source" value="build"> catalog build
+      <input id="fw-build" placeholder="2026-10-26" size="12"> of model <input id="fw-model" placeholder="the light's" size="8"></label>
+    <label><input type="radio" name="fw-source" value="hex"> this firmware file (Intel HEX) <input type="file" id="fw-file" accept=".hex,.ihex"></label>
+    <label>hex mode
+      <select id="fw-hexmode">
+        <option value="advise" selected>advise (default): warn about another or unknown model, then flash</option>
+        <option value="enforce">enforce: the firmware has to be for the light's own model</option>
+        <option value="skip">skip: just flash; this page answers for the firmware</option>
+      </select>
+    </label>
+    <label>settings
+      <select id="fw-settings">
+        <option value="none" selected>reset to the new firmware's defaults (write them later with writeEeprom())</option>
+        <option value="read">write the settings read before, in the same call</option>
+        <option value="file">write this EEPROM file in the same call</option>
+      </select>
+      <input type="file" id="fw-eeprom" accept=".hex,.eep,.bin">
+    </label>
+    <label>flasher's layout for the settings
+      <select id="fw-layout">
+        <option value="advise" selected>advise (default)</option>
+        <option value="enforce">enforce</option>
+        <option value="skip">skip</option>
+      </select>
+    </label>
+    <button type="button" id="flash">flash</button>
+    <button type="button" id="retry" hidden>retry the failed flash</button>
+    <pre id="flash-result">nothing flashed yet</pre>
+  </fieldset>
+
+  <fieldset>
     <legend>Backup</legend>
     <p id="backup">The widget hands this page every backup it reads, before any write.</p>
   </fieldset>
@@ -75,11 +113,14 @@
   <script type="module">
     const light = document.getElementById('light');
     const show = (id, value) => { document.getElementById(id).textContent = value; };
+    /** The EEPROM of the last read, for "write the settings read before". */
+    let lastEeprom = null;
     const failure = (e) => `${e.code ?? 'error'}: ${e.message}${e.detail ? `\ndetail: ${JSON.stringify(e.detail, null, 2)}` : ''}`;
 
     document.getElementById('read').addEventListener('click', async () => {
       try {
         const r = await light.read();
+        lastEeprom = r.eeprom;
         show('read-result', [
           `model ${r.model ?? 'unknown'} (${r.name ?? 'not in the catalog'}), build ${r.build ?? 'unknown'}`,
           `${r.mcu}, serial ${r.serial ?? 'none'}`,
@@ -139,6 +180,56 @@
         show('write-raw-result', failure(e));
       }
     });
+
+    function showFlash(r) {
+      show('flash-result', [
+        `${r.source === 'catalog' ? 'catalog firmware' : 'this page\'s firmware'} ${r.model ?? 'unknown model'} ${r.build ?? ''} written and verified`,
+        r.layout ? `settings layout: ${r.layout.fields.length} fields (${r.evidence})` : 'no settings layout for this firmware',
+        ...r.hexWarnings.map((w) => `warning confirmed: ${w}`),
+        r.settings
+          ? `settings: ${r.settings.bytes.length} bytes written and verified, layout checked: ${r.settings.layoutChecked ? 'yes' : 'no'}`
+          : 'settings: reset to the firmware\'s defaults',
+        ...(r.settings?.layoutWarnings ?? []).map((w) => `settings warning confirmed: ${w}`),
+      ].join('\n'));
+    }
+
+    document.getElementById('flash').addEventListener('click', async () => {
+      const value = (id) => document.getElementById(id).value.trim();
+      const kind = document.querySelector('input[name="fw-source"]:checked').value;
+      let source = 'latest';
+      if (kind === 'build') source = { build: value('fw-build'), ...(value('fw-model') ? { model: value('fw-model') } : {}) };
+      if (kind === 'hex') {
+        const file = document.getElementById('fw-file').files[0];
+        if (!file) return show('flash-result', 'choose a firmware file first');
+        source = { hex: await file.text() };
+      }
+      let eeprom;
+      const settings = value('fw-settings');
+      if (settings === 'read') {
+        if (!lastEeprom) return show('flash-result', 'read the light first');
+        eeprom = { bytes: lastEeprom, layoutMode: value('fw-layout') };
+      } else if (settings === 'file') {
+        const bytes = await imageOf(document.getElementById('fw-eeprom'));
+        if (!bytes) return show('flash-result', 'choose an EEPROM file first');
+        eeprom = { bytes, layoutMode: value('fw-layout') };
+      }
+      try {
+        showFlash(await light.flash({ source, hexMode: value('fw-hexmode'), ...(eeprom ? { eeprom } : {}) }));
+      } catch (e) {
+        show('flash-result', failure(e));
+      }
+    });
+
+    document.getElementById('retry').addEventListener('click', async () => {
+      try {
+        showFlash(await light.retry());
+      } catch (e) {
+        show('flash-result', failure(e));
+      }
+    });
+
+    // The retry key: offered while the widget holds a failed flash (its own "retry" key works too).
+    light.addEventListener('state', () => { document.getElementById('retry').hidden = !light.state.retry; });
 
     light.addEventListener('backup', (e) => {
       const { zipName, zip } = e.detail;
