@@ -7,7 +7,7 @@ import { display, key, lampWord, notice, statusLine, type DisplayData, type Stat
 import { html, type Raw } from '../ui/dom';
 import { ISP_NO_DEVICE_CAUSES, NO_DEVICE_CAUSES } from '../ui/advice';
 import { extractVersion } from '../lib/version';
-import { NO_LAYOUT_WARNING, type ByteConfirmation, type Identified, type SessionState, type VersionCheck } from '../core/session';
+import { NO_LAYOUT_WARNING, type ByteConfirmation, type FlashConfirmation, type Identified, type RetryOffer, type SessionState, type VersionCheck } from '../core/session';
 import { sourceLabel } from '../lib/manifest';
 import { writeCheck, writeCheckText } from '../lib/write-check';
 
@@ -23,6 +23,8 @@ export interface ViewInput {
   host?: string;
   /** False right after a confirmation appears: its keys are not yet pressable (a double click on the host's button must not confirm). */
   armed?: boolean;
+  /** The flasher page, linked for restoring a backup ZIP after a failed flash (add-widget-flash D6). */
+  flasherUrl?: string;
 }
 
 export const UNSUPPORTED_TEXT =
@@ -49,6 +51,14 @@ export function displayData(s: SessionState): DisplayData | null {
       out.modelName = s.match.entry.name;
       out.vendor = s.match.entry.vendor;
     }
+  }
+  // After a flash the backup holds the old firmware: show the new one (add-widget-flash).
+  if (s.flashed) {
+    out.modelNumber = s.flashed.model ?? undefined;
+    out.buildDate = s.flashed.build ?? undefined;
+    out.devSuffix = undefined;
+    out.modelName = s.flashed.name ?? undefined;
+    if (!s.flashed.name) out.vendor = undefined;
   }
   return out;
 }
@@ -100,6 +110,11 @@ function step(v: ViewInput): Raw {
   if (v.waitingForConnect) {
     return html`<h3>Connect the light</h3><p>Choose the adapter the light is connected to. The browser then asks which device to use.</p>${connectKeys(v, true)}`;
   }
+  // A pending retry keeps its key until it succeeds or is given up: also after a reconnect that
+  // found no light, or a cancelled retry (add-widget-flash D6: the retry may run any number of times).
+  if (s.retry && (p.name === 'idle' || p.name === 'ready' || p.name === 'failed')) {
+    return failedFlash(s.retry, p.name === 'failed' ? p.code : null, p.name === 'ready', v.busy, v.flasherUrl);
+  }
   switch (p.name) {
     case 'connecting':
       return html`<h3>Connecting…</h3><p>Choose the adapter in the browser dialog.</p>`;
@@ -109,6 +124,8 @@ function step(v: ViewInput): Raw {
         : html`<h3>Reading the light…</h3>${progressBar(`reading ${p.section}`, p.progress.done, p.progress.total)}`;
     case 'confirming': {
       const host = pageName(v.host);
+      if (p.retry) return retryConfirmation(p.retry, v.armed !== false);
+      if (p.flash) return flashConfirmation(p.flash, host, backupHint(s, host), confirmKeys(v.armed !== false, 'flash'));
       const keys = confirmKeys(v.armed !== false);
       if (p.bytes) return byteConfirmation(p.bytes, p.version, host, backupHint(s, host), keys);
       const n = `${p.changes.length} ${p.changes.length === 1 ? 'setting' : 'settings'}`;
@@ -119,6 +136,8 @@ function step(v: ViewInput): Raw {
         ${backupHint(s, host)}
         ${keys}</div>`;
     }
+    case 'flashing':
+      return html`<h3>Flashing…</h3>${progressBar(FLASH_STAGE[p.stage], p.progress.done, p.progress.total)}<p class="hint">Do not remove the adapter.</p>`;
     case 'writing':
       return html`<h3>Writing settings…</h3>${progressBar('writing settings', p.progress.done, p.progress.total)}<p class="hint">Do not remove the adapter.</p>`;
     case 'verifying':
@@ -127,6 +146,11 @@ function step(v: ViewInput): Raw {
       return html`<div class="result bad"><h3>${lampWord('fault', p.code === 'verify' ? 'settings not verified' : 'connection lost')}</h3>
         <p class="hint">${s.backup ? 'Save the backup taken before the write: it holds the previous settings.' : 'Reconnect the light and try again.'}</p></div>`;
     case 'ready':
+      if (s.flashed) {
+        return html`<div class="result ok"><h3>${lampWord('ok', s.flashed.settings ? 'firmware and settings written and verified' : 'firmware written and verified')}</h3>
+          <p>${s.flashed.settings ? 'The light starts with the new firmware and these settings after it is disconnected.' : 'The light starts with the new firmware and its default settings after it is disconnected.'}</p></div>`;
+      }
+      if (s.restoreHint) return restoreHint(v.flasherUrl);
       if (s.written !== null && s.writtenBytes) {
         return html`<div class="result ok"><h3>${lampWord('ok', `${s.written} ${s.written === 1 ? 'byte' : 'bytes'} written and verified`)}</h3>
           <p>The light starts with them after it is disconnected.</p></div>`;
@@ -137,7 +161,7 @@ function step(v: ViewInput): Raw {
       }
       return s.backup ? readHint(s) : html``;
     case 'idle':
-      return html`${connectKeys(v, false)}${s.notice?.code === 'no-light' ? noLightAdvice(s) : ''}`;
+      return html`${s.restoreHint ? restoreHint(v.flasherUrl) : ''}${connectKeys(v, false)}${s.notice?.code === 'no-light' ? noLightAdvice(s) : ''}`;
   }
 }
 
@@ -160,8 +184,93 @@ function pageName(host: string | undefined): string {
 }
 
 /** The confirmation's keys; not pressable until armed. */
-function confirmKeys(armed: boolean): Raw {
-  return html`<p class="actions">${key('write', 'confirm-write', 'primary', !armed)}${key('cancel', 'confirm-cancel')}</p>`;
+function confirmKeys(armed: boolean, label = 'write'): Raw {
+  return html`<p class="actions">${key(label, 'confirm-write', 'primary', !armed)}${key('cancel', 'confirm-cancel')}</p>`;
+}
+
+const FLASH_STAGE = { erase: 'erasing the chip', write: 'writing the firmware', verify: 'reading the flash back to compare' } as const;
+
+/** The flasher page as a link: where a backup ZIP is restored (add-widget-flash D6). */
+function flasherLink(url: string | undefined): Raw {
+  return url ? html`<a href="${url}" target="_blank" rel="noopener">the flasher page</a>` : html`the flasher page`;
+}
+
+/** After a failed flash was dropped: the way back is the backup ZIP. */
+function restoreHint(url: string | undefined): Raw {
+  return html`<p class="hint">A flash of this light did not finish. If it stays dark, restore the backup ZIP on ${flasherLink(url)}.</p>`;
+}
+
+/** A failed flash (add-widget-flash D6): the retry key and the restore hint. */
+function failedFlash(r: RetryOffer, code: string | null, connected: boolean, busy: boolean, url: string | undefined): Raw {
+  const settings = r.stage === 'settings';
+  const what = settings ? 'settings not written' : code === 'verify' ? 'firmware not verified' : 'firmware not written';
+  const lead = settings
+    ? 'The firmware is flashed and verified; the light runs on its default settings.'
+    : 'The light may not work until the firmware is flashed again.';
+  // `code` is null after a retry that did not start (no light found, or cancelled).
+  const label = code === 'verify' || (code === null && connected) ? 'retry' : 'reconnect and retry';
+  return html`<div class="result bad"><h3>${lampWord('fault', what)}</h3>
+    <p>${lead} Reconnect the same light and press "${label}". The flasher checks that it is the same light before it writes.</p>
+    <p class="actions">${key(label, 'retry-flash', 'primary', busy)}</p>
+    ${settings ? '' : html`<p class="hint">If the light stays dark, restore the backup ZIP on ${flasherLink(url)}.</p>`}</div>`;
+}
+
+/** The retry after the reconnected light was checked: one key, no second review (D6). */
+function retryConfirmation(r: RetryOffer, armed: boolean): Raw {
+  return html`<div class="confirm" role="group" aria-label="confirm the retry">
+    <h3>${r.stage === 'settings' ? 'Write the settings again?' : 'Flash the firmware again?'}</h3>
+    <p>This is the light whose ${r.stage === 'settings' ? 'settings write' : 'flash'} failed. The flasher writes what you confirmed before.</p>
+    <p class="actions">${key('retry', 'confirm-write', 'primary', !armed)}${key('cancel', 'confirm-cancel')}</p></div>`;
+}
+
+/** The light as the flash confirmation names it. */
+function lightText(l: FlashConfirmation['light']): string {
+  const model = l.model ? `${l.model}${l.name ? ` ${l.name}` : ''}` : `an ${l.mcu} that does not report its model`;
+  return l.build ? `${model}, build ${l.build}` : model;
+}
+
+/** The firmware section (add-widget-flash D5): what is flashed, and the hex mode's warnings. */
+function firmwareSection(f: FlashConfirmation, host: string): Raw {
+  const light = html`<p>Connected light: ${lightText(f.light)}.</p>`;
+  const fw = f.firmware;
+  let offer: Raw = html``;
+  if (fw?.source === 'catalog') offer = html`<p>Firmware: ${fw.model} ${fw.name}, build ${fw.build} (${fw.release}).</p>`;
+  else if (fw?.source === 'host') {
+    offer = fw.versionString
+      ? html`<p>${host} gives firmware ${fw.model} ${fw.build} for the connected light.</p>`
+      : html`<p>${host} gives firmware for the connected light. It has no version string.</p>`;
+  } else offer = html`<p>${host} gives firmware for the connected light.</p>`;
+  const warnings = f.hexWarnings.length
+    ? html`<div class="warn"><ul class="warnings">${f.hexWarnings.map((w) => html`<li>${w}</li>`)}</ul><p>Flash only if you trust ${host}.</p></div>`
+    : '';
+  return html`<section aria-label="firmware">${light}${offer}${warnings}</section>`;
+}
+
+/** The settings section of a 1-step flash, or the line that the settings are reset (D5). */
+function flashSettingsSection(f: FlashConfirmation, host: string): Raw {
+  const st = f.settings;
+  if (!st) return html`<p>The light's settings are reset to the new firmware's defaults.</p>`;
+  const checked = st.checkedAgainst
+    ? html`<p class="hint">Checked against ${catalogBuild(st.checkedAgainst)}.</p>`
+    : '';
+  let warn: Raw = html``;
+  if (st.warnings.length === 1 && st.warnings[0] === NO_LAYOUT_WARNING) {
+    warn = html`<p class="warn">The flasher does not know where this firmware keeps its settings, so it cannot check them. Write only if you trust ${host}.</p>`;
+  } else if (st.warnings.length) {
+    warn = html`<div class="warn"><p>The flasher found problems with these settings:</p><ul class="warnings">${st.warnings.map((w) => html`<li>${w}</li>`)}</ul></div>`;
+  }
+  return html`<section aria-label="settings"><p>Then ${st.bytes} ${st.bytes === 1 ? 'byte' : 'bytes'} of settings from ${host} are written.</p>
+    ${checked}${warn}<p class="hint">The light's current settings are erased; the backup holds them.</p></section>`;
+}
+
+/** The confirmation of a flash (add-widget-flash D5): one for firmware and settings. */
+function flashConfirmation(f: FlashConfirmation, host: string, backup: Raw, keys: Raw): Raw {
+  return html`<div class="confirm" role="group" aria-label="confirm the flash">
+    <h3>${f.settings ? `Flash firmware and settings from ${host}?` : `Flash firmware from ${host}?`}</h3>
+    ${firmwareSection(f, host)}
+    ${flashSettingsSection(f, host)}
+    ${backup}
+    ${keys}</div>`;
 }
 
 /**
@@ -260,7 +369,7 @@ function noLightAdvice(s: SessionState): Raw {
 export function view(v: ViewInput): Raw {
   const s = v.state;
   // The result of a write is the result panel; the same words in the notice would repeat it.
-  const shownNotice = s.notice && !(s.phase.name === 'ready' && s.written !== null) ? notice(s.notice) : '';
+  const shownNotice = s.notice && !(s.phase.name === 'ready' && (s.written !== null || s.flashed)) ? notice(s.notice) : '';
   return html`<div class="root" part="panel">
     ${display(displayData(s), readingWord(s))}
     ${statusOf(v)}

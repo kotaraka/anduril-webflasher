@@ -28,6 +28,9 @@ import { MEMORY_MAPS, formatSerial, formatSignature, mcuForSignature, regionOf, 
 import { AdapterError, NoDeviceError, type Programmer } from '../workflow/programmer';
 import { diffBytes, hexOffset, writeEepromBytes, writeSettingsBlock, type ByteChange } from './settings-write';
 import type { WritePlan } from '../lib/settings';
+import { flashImage, imageTooLarge, padImage } from './flash-write';
+import { compareHex, parseFirmwareHex, type HexComparison } from '../lib/firmware-hex';
+import { isBrowserFlashable, layoutEvidence, sortReleasesNewestFirst } from '../lib/manifest';
 
 // ---------------------------------------------------------------- errors
 
@@ -43,8 +46,11 @@ export class AndurilLightError extends Error {
   constructor(
     readonly code: ErrorCode,
     message: string,
-    /** `mismatch`: the field, expected and found value; `invalid-image`: the problems. */
-    readonly detail?: { field?: string; expected?: string; found?: string; problems?: string[] },
+    /**
+     * `mismatch`: the field, expected and found value; `invalid-image`: the problems; a failed
+     * `flash()` (`verify`, `connection`): the stage that failed and that a retry is offered.
+     */
+    readonly detail?: { field?: string; expected?: string; found?: string; problems?: string[]; stage?: 'flash' | 'settings'; retry?: boolean },
   ) {
     super(message);
     this.name = 'AndurilLightError';
@@ -88,7 +94,13 @@ export type SessionPhase =
     note?: string | null;
     /** `writeEeprom()` without the flasher's layout: what the user confirms (D4). */
     bytes?: ByteConfirmation;
+    /** `flash()`: firmware and settings the user confirms (add-widget-flash D5). */
+    flash?: FlashConfirmation;
+    /** The retry of a failed flash, after the reconnected light was checked (add-widget-flash D6): one key, no review. */
+    retry?: RetryOffer;
   }
+  /** `flash()`: chip erase, page writes, read-back of the flash (add-widget-flash D6). */
+  | { name: 'flashing'; stage: 'erase' | 'write' | 'verify'; progress: Progress }
   | { name: 'writing'; progress: Progress }
   | { name: 'verifying'; progress: Progress }
   | { name: 'failed'; code: ErrorCode; message: string };
@@ -151,6 +163,84 @@ export interface SessionState {
   writtenBytes: boolean;
   /** Why the catalog could not be read when the light was matched; null when it was read (D11). */
   catalogError: string | null;
+  /** A failed `flash()` this session can retry (add-widget-flash D6); null otherwise. Memory only. */
+  retry: RetryOffer | null;
+  /** A failed flash was dropped (start over, another light): point to restoring the backup ZIP on the flasher page. */
+  restoreHint: boolean;
+  /** The firmware the last verified `flash()` wrote; null otherwise. */
+  flashed: { model: string | null; build: string | null; name: string | null; settings: boolean } | null;
+}
+
+/** A retry a failed flash left (add-widget-flash D6). */
+export interface RetryOffer {
+  /** `flash`: from the erase; `settings`: the flash was verified, only the settings are written. */
+  stage: 'flash' | 'settings';
+}
+
+/** How much the version string in the firmware has to agree with the light (add-widget-flash D3). */
+export type HexMode = 'enforce' | 'advise' | 'skip';
+
+/** What `flash()` writes (add-widget-flash D2). */
+export type FlashSource =
+  | 'latest'
+  | { build: string; model?: string }
+  | { hex: string | Uint8Array };
+
+export interface FlashOptions {
+  source: FlashSource;
+  /** `advise` (default), `enforce` or `skip`. */
+  hexMode?: HexMode;
+  /** Settings written right after the verified flash (1-step; add-widget-flash D4). */
+  eeprom?: { bytes: string | Uint8Array; layoutMode?: LayoutMode };
+  require?: Requirements;
+  adapter?: AdapterHint;
+}
+
+export interface FlashSettingsResult {
+  /** The bytes written over the erased EEPROM, ascending by offset. */
+  bytes: ByteChange[];
+  /** The flashed build's layout was known and the image passed its checks. */
+  layoutChecked: boolean;
+  /** Layout mode `advise`: what the user was warned about; empty otherwise. */
+  layoutWarnings: string[];
+  /** The EEPROM read back after the write. */
+  eeprom: Uint8Array;
+}
+
+export interface FlashResult {
+  source: 'catalog' | 'host';
+  /** The new firmware, as `read()` reports a light. */
+  model: string | null;
+  build: string | null;
+  name: string | null;
+  layout: EepromLayout | null;
+  evidence: LayoutEvidence | null;
+  /** The hex mode warnings the user confirmed; empty when there were none. */
+  hexWarnings: string[];
+  flashVerified: true;
+  /** 1-step only. */
+  settings?: FlashSettingsResult;
+}
+
+/** The confirmation of a flash (add-widget-flash D5). */
+export interface FlashConfirmation {
+  light: { model: string | null; name: string | null; build: string | null; mcu: Mcu };
+  /** The firmware to be flashed; null in hex mode `skip` (only the light is named). */
+  firmware:
+    | { source: 'catalog'; model: string; name: string; build: string; release: string }
+    | { source: 'host'; versionString: string | null; model: string | null; build: string | null }
+    | null;
+  hexMode: HexMode;
+  /** Hex mode `advise`: what does not agree with the light. */
+  hexWarnings: string[];
+  /** 1-step: the settings written after the flash; null: they are reset to the firmware's defaults. */
+  settings: {
+    bytes: number;
+    /** The flashed build's layout the image was checked against; null when it was not. */
+    checkedAgainst: { model: string; name: string; source: string } | null;
+    layoutMode: LayoutMode;
+    warnings: string[];
+  } | null;
 }
 
 // ---------------------------------------------------------------- host API
@@ -251,6 +341,8 @@ export interface SessionDeps {
   open(): Promise<Programmer>;
   catalog: CatalogSource;
   now?: () => Date;
+  /** The flasher page, linked where a failed flash needs the backup ZIP restored (add-widget-flash D6). */
+  flasherUrl?: string;
 }
 
 const READ_CHUNK = 256;
@@ -272,6 +364,7 @@ const busyError = () => new AndurilLightError('busy', 'The light is busy with an
 
 const initial = (): SessionState => ({
   phase: { name: 'idle' }, adapter: null, device: null, backup: null, match: null, eeprom: null, keep: null, zipSaved: false, notice: null, written: null, writtenBytes: false, catalogError: null,
+  retry: null, restoreHint: false, flashed: null,
 });
 
 /** What the light is, for the host's checks: known after the flash is read. */
@@ -303,6 +396,10 @@ export class Session {
   private closing = false;
   private current: Promise<unknown> | null = null;
   private decision: { resolve: () => void; reject: (e: AndurilLightError) => void } | null = null;
+  /** A failed flash that can be retried (add-widget-flash D6); memory only. */
+  private dirty: Dirty | null = null;
+  /** The light was flashed (or a flash was started) since the backup was read: the next operation reads a new one. */
+  private backupStale = false;
   /** Called with each new backup and awaited before a confirmation (D10). */
   keepBackup: ((h: BackupHandover) => Promise<string | void> | string | void) | null = null;
 
@@ -440,6 +537,98 @@ export class Session {
     });
   }
 
+  /**
+   * Flash firmware (add-widget-flash): the latest catalog release for the light's model, a named
+   * catalog build or the page's own hex, checked against the light as `hexMode` says, after a
+   * backup and the user's confirmation; with `eeprom`, the settings are written after the
+   * verified flash. Everything is checked before the chip is erased.
+   */
+  flash(opts: FlashOptions): Promise<FlashResult> {
+    return this.run(async () => {
+      const o = flashOptions(opts);
+      // Fetched while the light is read: the device chooser must open first, inside the user gesture.
+      const models = this.catalogModels();
+      models.catch(() => undefined);
+      await this.ensureBackup(o.require);
+      const device = this.s.device!;
+      const lightModel = this.s.backup!.modelNumber;
+      const fw = await this.firmwareOf(o.source, lightModel);
+      const tooLarge = imageTooLarge(device.mcu, fw.image.length);
+      if (tooLarge) {
+        throw new AndurilLightError('invalid-image', `${tooLarge.replace(/\.$/, '')} on this light (${device.mcu}). Nothing was erased.`, { problems: [tooLarge] });
+      }
+      const hex = await this.hexCheck(o.hexMode, fw, lightModel, models);
+      const target = await this.flashedBuild(fw, hex.comparison);
+      const settings = o.eeprom ? this.flashSettings(o.eeprom, target) : null;
+      const m = this.s.match!;
+      const lightVersion = this.s.backup!.versionString ? parseVersionString(this.s.backup!.versionString) : null;
+      await this.confirmation({
+        name: 'confirming', changes: [],
+        flash: {
+          light: { model: lightModel, name: m.kind === 'matched' ? m.entry.name : null, build: lightVersion?.buildDate ?? null, mcu: device.mcu },
+          // Hex mode `skip` names only the light, whatever the source (spec "Hex mode skip").
+          firmware: o.hexMode === 'skip' ? null
+            : fw.source === 'catalog'
+              ? { source: 'catalog', model: fw.entry.modelNumber, name: fw.entry.name, build: target.build ?? fw.manifest.tag, release: sourceLabel(fw.manifest) }
+              : { source: 'host', versionString: hex.comparison?.hexVersion ?? null, model: hex.comparison?.hexModel ?? null, build: hex.comparison?.hexBuild ?? null },
+          hexMode: o.hexMode,
+          hexWarnings: hex.warnings,
+          settings: settings && {
+            bytes: settings.bytes, checkedAgainst: settings.layoutChecked ? target.label : null, layoutMode: settings.layoutMode, warnings: settings.warnings,
+          },
+        },
+      });
+      await this.recheck(this.s.eeprom!);
+      const d = this.s.device!;
+      return this.runStages({
+        mcu: d.mcu, signature: d.signature, serial: d.serial,
+        padded: padImage(d.mcu, fw.image),
+        backupFlash: this.s.backup!.sections.flash.data,
+        settings,
+        flashVerified: false,
+        match: target.match,
+        result: {
+          source: fw.source, model: target.model, build: target.build, name: target.name,
+          layout: target.layout, evidence: target.layout ? layoutEvidence(target.layout) : null,
+          hexWarnings: hex.warnings, flashVerified: true,
+        },
+      }, 'flash');
+    });
+  }
+
+  /**
+   * Finish a failed flash (add-widget-flash D6): reconnect if needed, check that the light is the
+   * one whose flash failed and that its flash holds the backup's or the new firmware's pages, then
+   * after one press run the stages again (only the settings when the flash was verified). No new
+   * backup, no hex mode check, no second review.
+   */
+  retry(): Promise<FlashResult> {
+    return this.run(async () => {
+      const d = this.dirty;
+      if (!d) throw new AndurilLightError('invalid-options', 'Refused: there is no failed flash to retry. Nothing was written.');
+      if (!(this.prog && this.s.device && (await this.sameLight()))) {
+        await this.drop();
+        this.set({ device: null });
+        await this.connect();
+      }
+      const dev = this.s.device!;
+      const sameChip = dev.mcu === d.mcu && dev.signature === d.signature && dev.serial === d.serial;
+      const flash = sameChip ? await this.readFlashForRetry() : null;
+      const content = flash ? retryContent(flash, d, MEMORY_MAPS[d.mcu].flashPageSize) : 'other';
+      if (content === 'other') {
+        this.dirty = null;
+        await this.drop();
+        this.set({ ...initial(), adapter: this.s.adapter, restoreHint: true });
+        throw new AndurilLightError('light-changed',
+          `Refused: the light on the adapter is not the one whose flash failed${sameChip ? ', or its flash was changed since' : ''}. The firmware and the backup of the failed flash were dropped; nothing was written. ${this.restoreText()}`);
+      }
+      const from = d.flashVerified && content === 'new' ? 'settings' : 'flash';
+      this.set({ retry: { stage: from } });
+      await this.confirmation({ name: 'confirming', changes: [], retry: { stage: from } });
+      return this.runStages(d, from);
+    });
+  }
+
   /** The user pressed "write" in the confirmation. */
   confirm(): void {
     const d = this.decision;
@@ -467,7 +656,11 @@ export class Session {
       this.cancel();
       await this.current?.catch(() => undefined);
       await this.drop();
-      this.set({ ...initial() });
+      // A dropped failed flash: the way back is the backup ZIP on the flasher page (add-widget-flash D6).
+      const hadRetry = !!this.dirty;
+      this.dirty = null;
+      this.backupStale = false;
+      this.set({ ...initial(), restoreHint: hadRetry });
     } finally {
       this.closing = false;
       this.set({});
@@ -730,8 +923,13 @@ export class Session {
    * backup. Host requirements are checked before the EEPROM is read or the backup handed over.
    */
   private async ensureBackup(require?: Requirements): Promise<void> {
+    if (this.dirty) {
+      // Another operation instead of the retry: the failed flash is given up (add-widget-flash D6).
+      this.dirty = null;
+      this.set({ retry: null, restoreHint: true });
+    }
     if (this.prog && this.s.device && (await this.sameLight())) {
-      if (!this.s.backup) return this.readBackup(require);
+      if (!this.s.backup || this.backupStale) return this.readBackup(require);
       const v = versionFacts(extractVersion(this.s.backup.sections.flash.data));
       checkRequirements(require, { model: v.model, mcu: this.s.device.mcu, build: v.build, serial: this.s.device.serial });
       return;
@@ -842,7 +1040,8 @@ export class Session {
       sections,
     };
     const { match, catalogError: catalogFault } = await this.matchLight(backup);
-    this.set({ backup, match, eeprom: sections.eeprom.data.slice(), zipSaved: false, keep: null, catalogError: catalogFault });
+    this.backupStale = false;
+    this.set({ backup, match, eeprom: sections.eeprom.data.slice(), zipSaved: false, keep: null, catalogError: catalogFault, flashed: null, restoreHint: false });
     await this.handOver();
   }
 
@@ -916,6 +1115,274 @@ export class Session {
       this.decision = { resolve, reject };
       this.set({ phase });
     });
+  }
+
+  // ---------------------------------------------------------------- flash internals (add-widget-flash)
+
+  /** Every model number of the catalog's releases with its MCU (D3). */
+  private async catalogModels(): Promise<Map<string, string>> {
+    const index = await this.deps.catalog.index();
+    const models = new Map<string, string>();
+    for (const r of index.releases) {
+      const m = await this.deps.catalog.manifest(r.manifest);
+      for (const e of m.entries) if (!models.has(e.modelNumber)) models.set(e.modelNumber, e.mcu);
+    }
+    return models;
+  }
+
+  /** The firmware of a source (D2): the catalog entry and its hex, or the page's hex. */
+  private async firmwareOf(source: ParsedSource, lightModel: string | null): Promise<Firmware> {
+    if (source.kind === 'hex') return { source: 'host', image: source.image };
+    const why = (e: unknown) => (e as Error)?.message || String(e);
+    const model = source.kind === 'latest' ? lightModel : source.model ?? lightModel;
+    if (!model) {
+      throw new AndurilLightError('unknown-build', source.kind === 'latest'
+        ? 'Refused: the light does not report its model (its flash holds no version string), so the flasher cannot tell which release is the latest for it. Nothing was written; the page can name the model.'
+        : `Refused: the light does not report its model (its flash holds no version string), so the page has to name the model of build ${source.build}. Nothing was written.`);
+    }
+    let index;
+    try {
+      index = await this.deps.catalog.index();
+    } catch (e) {
+      throw catalogError(why(e));
+    }
+    let fault: string | null = null;
+    let found: { entry: ManifestEntry; manifest: ReleaseManifest } | null = null;
+    for (const r of sortReleasesNewestFirst(index.releases)) {
+      let manifest: ReleaseManifest;
+      try {
+        manifest = await this.deps.catalog.manifest(r.manifest);
+      } catch (e) {
+        // `latest` cannot skip a release it cannot read: that one may be the newest.
+        if (source.kind === 'latest') throw catalogError(why(e));
+        fault ??= why(e);
+        continue;
+      }
+      const entry = manifest.entries.find((e) => e.modelNumber === model && isBrowserFlashable(e)
+        && (source.kind === 'latest' || e.embeddedVersion === `${model}.${source.build}`));
+      if (entry) {
+        found = { entry, manifest };
+        break;
+      }
+    }
+    if (!found) {
+      if (fault) throw catalogError(fault);
+      throw new AndurilLightError('unknown-build', source.kind === 'latest'
+        ? `Refused: the catalog has no firmware for model ${model} that the flasher can write. Nothing was written.`
+        : `Refused: the catalog has no build ${model} ${source.build}. Nothing was written.`);
+    }
+    let image: Uint8Array;
+    try {
+      image = await this.deps.catalog.hexImage(found.entry, found.manifest);
+    } catch (e) {
+      throw catalogError(why(e));
+    }
+    return { source: 'catalog', image, ...found };
+  }
+
+  /** The hex mode (D3): rejects in `enforce`, collects warnings in `advise`, looks at nothing in `skip`. */
+  private async hexCheck(
+    mode: HexMode, fw: Firmware, lightModel: string | null, models: Promise<Map<string, string>>,
+  ): Promise<{ comparison: HexComparison | null; warnings: string[] }> {
+    const warnings: string[] = [];
+    // `latest` is the light's own model by construction; `skip` does not look.
+    if (mode === 'skip' || (fw.source === 'catalog' && fw.entry.modelNumber === lightModel && fw.entry.mcu === this.s.device!.mcu)) {
+      return { comparison: mode === 'skip' ? null : this.compare(fw.image, lightModel, null), warnings };
+    }
+    let known: Map<string, string> | null = null;
+    try {
+      known = await models;
+    } catch (e) {
+      const why = (e as Error)?.message || String(e);
+      if (mode === 'enforce') throw catalogError(why);
+      warnings.push(`${catalogWarning(why)}, so the flasher cannot tell whether it knows this firmware's model`);
+    }
+    const c = this.compare(fw.image, lightModel, known);
+    const light = lightModel ?? 'none';
+    if (mode === 'enforce') {
+      if (c.outcome === 'missing') {
+        throw new AndurilLightError('unknown-build', 'Refused: the firmware has no version string, so the flasher cannot tell which light it is for (hex mode enforce). Nothing was written.');
+      }
+      if (c.outcome === 'unknown-model') {
+        throw new AndurilLightError('unknown-build', `Refused: the firmware is for model ${c.hexModel}, which the flasher does not know (hex mode enforce). Nothing was written.`);
+      }
+      if (c.outcome === 'other-model') {
+        throw new AndurilLightError('mismatch', lightModel
+          ? `Refused: the firmware is for model ${c.hexModel}, but this light is a ${lightModel}. Nothing was written.`
+          : `Refused: the firmware is for model ${c.hexModel}, but this light does not report its model, so the flasher cannot tell whether it fits (hex mode enforce). Nothing was written.`,
+        { field: 'model', expected: light, found: c.hexModel! });
+      }
+      if (c.mcu) {
+        throw new AndurilLightError('mismatch', `Refused: the firmware's model ${c.hexModel} has an ${c.mcu.catalog}, but this light has an ${c.mcu.detected}. Nothing was written.`,
+          { field: 'mcu', expected: c.mcu.detected, found: c.mcu.catalog });
+      }
+      return { comparison: c, warnings };
+    }
+    if (c.outcome === 'missing') warnings.push('the firmware has no version string, so the flasher cannot tell which light it is for');
+    if (c.outcome === 'unknown-model') warnings.push(`the firmware is for model ${c.hexModel}, which the flasher does not know`);
+    if (c.outcome === 'other-model') {
+      warnings.push(lightModel ? `the firmware is for model ${c.hexModel}, but this light is a ${lightModel}` : `the firmware is for model ${c.hexModel}, but this light does not report its model`);
+    }
+    if (c.mcu) warnings.push(`the firmware's model ${c.hexModel} has an ${c.mcu.catalog}, but this light has an ${c.mcu.detected}`);
+    return { comparison: c, warnings };
+  }
+
+  /** `compareHex` with the catalog's models; without them (catalog unreachable) every model counts as known. */
+  private compare(image: Uint8Array, lightModel: string | null, models: Map<string, string> | null): HexComparison {
+    return compareHex(image, lightModel, this.s.device!.mcu,
+      (m) => (models ? models.has(m) : true), (m) => models?.get(m) ?? null);
+  }
+
+  /** The build being flashed as `read()` would report it, with its layout when the catalog has one (D4, D7). */
+  private async flashedBuild(fw: Firmware, c: HexComparison | null): Promise<FlashedBuild> {
+    const why = (e: unknown) => (e as Error)?.message || String(e);
+    if (fw.source === 'catalog') {
+      const { entry, manifest } = fw;
+      const build = (entry.embeddedVersion && buildOf(entry.embeddedVersion)) || null;
+      const label = { model: entry.modelNumber, name: entry.name, source: sourceLabel(manifest) };
+      const base = { model: entry.modelNumber, build, name: entry.name, label };
+      if (!entry.layout) return { ...base, layout: null, match: { kind: 'unknown', reason: 'no-layout', entry, manifest }, catalogError: null };
+      try {
+        const layout = await this.deps.catalog.layout(manifest, entry.layout);
+        if (layout.combined) return { ...base, layout: null, match: { kind: 'unknown', reason: 'no-layout', entry, manifest }, catalogError: null };
+        return { ...base, layout, match: { kind: 'matched', evidence: layoutEvidence(layout), entry, manifest, layout }, catalogError: null };
+      } catch (e) {
+        return { ...base, layout: null, match: { kind: 'unknown', reason: 'no-match' }, catalogError: why(e) };
+      }
+    }
+    const v = c ?? this.compare(fw.image, null, null);
+    const none = { model: v.hexModel, build: v.hexBuild, name: null, label: null, layout: null };
+    if (!v.hexVersion) return { ...none, match: { kind: 'unknown', reason: 'no-version' }, catalogError: null };
+    try {
+      const match = await matchBuild({ flash: padImage(this.s.device!.mcu, fw.image), versionString: v.hexVersion, mcu: this.s.device!.mcu }, this.deps.catalog);
+      if (match.kind !== 'matched') return { ...none, match, catalogError: null };
+      return {
+        model: match.entry.modelNumber, build: v.hexBuild, name: match.entry.name, layout: match.layout, match,
+        label: { model: match.entry.modelNumber, name: match.entry.name, source: sourceLabel(match.manifest) }, catalogError: null,
+      };
+    } catch (e) {
+      return { ...none, match: { kind: 'unknown', reason: 'no-match' }, catalogError: why(e) };
+    }
+  }
+
+  /**
+   * The settings of a 1-step flash (D4): made for the build being flashed, laid over an erased
+   * EEPROM and checked as `writeEeprom()`'s layout mode says, all before the erase.
+   */
+  private flashSettings(e: { bytes: string | Uint8Array; layoutMode: LayoutMode }, target: FlashedBuild): FlashSettings {
+    const size = MEMORY_MAPS[this.s.device!.mcu].regions.eeprom.size;
+    const raw = readRawImage(e.bytes, size);
+    if (!raw.ok) throw imageError(raw.problems);
+    const blank = new Uint8Array(size).fill(0xff);
+    const count = diffBytes(blank, raw.bytes).length;
+    const plan = (layoutChecked: boolean, warnings: string[]): FlashSettings =>
+      ({ image: raw.bytes, bytes: count, layoutChecked, layoutMode: e.layoutMode, warnings });
+    if (e.layoutMode === 'skip') return plan(false, []);
+    const layout = target.layout;
+    if (!layout) {
+      if (e.layoutMode === 'enforce') {
+        if (target.catalogError) throw catalogError(target.catalogError);
+        throw new AndurilLightError('unknown-build', 'Refused: the flasher does not know where the firmware being flashed keeps its settings, and this page writes only settings the flasher can check (layout mode enforce). Nothing was written.');
+      }
+      return plan(false, [target.catalogError ? catalogWarning(target.catalogError) : NO_LAYOUT_WARNING]);
+    }
+    const warnings: string[] = [];
+    const merged = blank.slice();
+    for (const [a, b] of raw.bytes) merged[a] = b;
+    const blockEnd = layout.eepStart + 1 + layout.size;
+    const outside = diffBytes(blank, raw.bytes).filter((c) => c.offset < layout.eepStart || c.offset >= blockEnd);
+    if (outside.length) {
+      const at = outside.map((c) => hexOffset(c.offset)).join(', ');
+      warnings.push(`the image also sets ${outside.length} ${outside.length === 1 ? 'byte' : 'bytes'} outside the firmware's settings (at ${at}), which the flasher cannot check`);
+    }
+    const check = checkImage(layout, merged);
+    if (!check.ok) warnings.push(...check.problems);
+    if (warnings.length && e.layoutMode === 'enforce') throw imageError(warnings);
+    return plan(warnings.length === 0, warnings);
+  }
+
+  /** "If the light stays dark, …": every failed flash points to the flasher page (add-widget-flash D6). */
+  private restoreText(): string {
+    const url = this.deps.flasherUrl;
+    return `If the light stays dark, restore the backup ZIP on the flasher page${url ? ` (${url})` : ''}.`;
+  }
+
+  /** The full flash, read for the retry's check; not a backup and not handed over (D6). */
+  private async readFlashForRetry(): Promise<Uint8Array> {
+    const prog = this.prog!;
+    const mcu = this.s.device!.mcu;
+    const size = MEMORY_MAPS[mcu].regions.flash.size;
+    const data = new Uint8Array(size);
+    try {
+      for (let off = 0; off < size; off += READ_CHUNK) {
+        this.set({ phase: { name: 'reading', section: 'flash', progress: { done: off, total: size } } });
+        const n = Math.min(READ_CHUNK, size - off);
+        data.set(await prog.readSection('flash', mcu, off, n), off);
+      }
+    } catch (e) {
+      await this.lose();
+      throw new AndurilLightError('connection', `The connection was lost while checking the light for the retry (${(e as Error).message}). Reconnect it and retry again.`, { stage: 'flash', retry: true });
+    }
+    return data;
+  }
+
+  /** The flash stages and the settings stages of a 1-step flash, from `from` (D6). */
+  private async runStages(d: Dirty, from: 'flash' | 'settings'): Promise<FlashResult> {
+    const prog = this.prog!;
+    const mcu = d.mcu;
+    this.dirty = d;
+    this.backupStale = true;
+    this.set({ retry: null, restoreHint: false, flashed: null });
+    const fail = (stage: 'flash' | 'settings', code: 'connection' | 'verify', text: string) => {
+      this.set({ retry: { stage: d.flashVerified ? 'settings' : 'flash' } });
+      return new AndurilLightError(code, text, { stage, retry: true });
+    };
+    if (from === 'flash') {
+      d.flashVerified = false;
+      let r;
+      try {
+        r = await flashImage(prog, mcu, d.padded, (stage, done, total) => this.set({ phase: { name: 'flashing', stage, progress: { done, total } } }));
+      } catch (e) {
+        await this.lose();
+        throw fail('flash', 'connection', `The connection was lost while flashing (${(e as Error).message}). Reconnect the same light and retry the flash. ${this.restoreText()}`);
+      }
+      if (!r.ok) {
+        throw fail('flash', 'verify', `The flash read back differs from the firmware, first at 0x${r.offset.toString(16)} (wrote 0x${r.wrote.toString(16).padStart(2, '0')}, read 0x${r.read.toString(16).padStart(2, '0')}). Retry the flash. ${this.restoreText()}`);
+      }
+      d.flashVerified = true;
+    }
+    const size = MEMORY_MAPS[mcu].regions.eeprom.size;
+    let settings: FlashSettingsResult | undefined;
+    let eeprom: Uint8Array | null = null;
+    if (d.settings) {
+      const lost = (why: string) => fail('settings', 'connection', `The firmware is flashed and verified, but the connection was lost while writing the settings (${why}): the light runs on the firmware's defaults. Reconnect the same light and retry to write the settings.`);
+      let w;
+      try {
+        // Read, not assumed: what the erase left (or a settings write that was cut off).
+        const base = await prog.readSection('eeprom', mcu, 0, size);
+        w = await writeEepromBytes(prog, mcu, base, d.settings.image, (stage, done, total) =>
+          this.set({ phase: stage === 'write' ? { name: 'writing', progress: { done, total } } : { name: 'verifying', progress: { done, total } } }));
+      } catch (e) {
+        await this.lose();
+        throw lost((e as Error).message);
+      }
+      if (!w.ok) {
+        throw fail('settings', 'verify', `The firmware is flashed and verified, but the settings read back differ from what was written, first at ${hexOffset(w.offset)}: the light may start with wrong settings. Retry to write the settings again.`);
+      }
+      eeprom = w.readBack.slice();
+      // `bytes` are the changes over the erased EEPROM, also after a retry that found some written.
+      const blank = new Uint8Array(size).fill(0xff);
+      settings = { bytes: diffBytes(blank, d.settings.image), layoutChecked: d.settings.layoutChecked, layoutWarnings: d.settings.warnings, eeprom: eeprom.slice() };
+    }
+    this.dirty = null;
+    const r = d.result;
+    const what = [r.model, r.name ?? r.build].filter(Boolean).join(' ') || 'the firmware';
+    this.set({
+      phase: { name: 'ready' }, retry: null, match: d.match, eeprom: eeprom ?? new Uint8Array(size).fill(0xff),
+      flashed: { model: r.model, build: r.build, name: r.name, settings: !!settings },
+      notice: { level: 'info', text: `Firmware ${what} written and verified${settings ? ', then the settings' : ''}. ${settings ? 'The light starts with them' : 'The light starts with the firmware\'s default settings'} after it is disconnected.` },
+    });
+    return { ...r, ...(settings ? { settings } : {}) };
   }
 
   private async writeConfirmed(layout: EepromLayout, values: number[][], pending: PendingChange[]): Promise<WriteResult & { plan: WritePlan }> {
@@ -1064,4 +1531,150 @@ function strictVersion(v: VersionCheck): void {
   if (!field) return;
   throw new AndurilLightError('mismatch', `Refused: these settings are for firmware ${want}, but the light runs ${v.light.model} ${v.light.build} (the ${FIELD_WORD[field]} differs). Nothing was written. Settings made for ${v.light.model} ${v.light.build} are needed.`,
     { field, expected: v.madeFor[field], found: v.light[field] });
+}
+
+// ---------------------------------------------------------------- flash() helpers (add-widget-flash)
+
+type ParsedSource =
+  | { kind: 'latest' }
+  | { kind: 'build'; build: string; model: string | null }
+  | { kind: 'hex'; image: Uint8Array };
+
+type Firmware =
+  | { source: 'catalog'; image: Uint8Array; entry: ManifestEntry; manifest: ReleaseManifest }
+  | { source: 'host'; image: Uint8Array };
+
+interface FlashedBuild {
+  model: string | null;
+  build: string | null;
+  name: string | null;
+  layout: EepromLayout | null;
+  /** The match the session takes for the light after the flash. */
+  match: BuildMatch;
+  /** The catalog build named in the settings section; null without one. */
+  label: { model: string; name: string; source: string } | null;
+  /** Why the catalog could not be read for the layout; null when it was read. */
+  catalogError: string | null;
+}
+
+interface FlashSettings {
+  image: Map<number, number>;
+  /** The bytes that differ from an erased EEPROM. */
+  bytes: number;
+  layoutChecked: boolean;
+  layoutMode: LayoutMode;
+  warnings: string[];
+}
+
+/** A failed flash kept for the retry, in memory only (add-widget-flash D6). */
+interface Dirty {
+  mcu: Mcu;
+  signature: string;
+  serial: string | null;
+  padded: Uint8Array;
+  /** The flash of the backup taken before the flash. */
+  backupFlash: Uint8Array;
+  settings: FlashSettings | null;
+  flashVerified: boolean;
+  match: BuildMatch;
+  result: Omit<FlashResult, 'settings'>;
+}
+
+/**
+ * What a reconnected light's flash holds against a failed flash (D6): `new` when it is the new
+ * firmware, `partial` when it is the backup's flash or only pages of the new firmware and erased
+ * pages, `other` otherwise.
+ */
+/**
+ * Pages of a failed flash that may hold neither the backup nor the new firmware nor 0xFF: the page
+ * written when the connection was cut (torn), or one whose verify failed. More than these is
+ * another firmware: someone flashed the light since (add-widget-flash D6).
+ */
+export const MAX_TORN_PAGES = 2;
+
+/**
+ * What the flash of a light holds when a failed flash is retried: exactly the new firmware
+ * ('new'), the backup or the new firmware part-way with at most MAX_TORN_PAGES torn pages
+ * ('partial'; the retry flashes it all again), or something else ('other').
+ */
+export function retryContent(flash: Uint8Array, d: Pick<Dirty, 'padded' | 'backupFlash'>, pageSize: number): 'new' | 'partial' | 'other' {
+  const { padded, backupFlash } = d;
+  let isNew = true;
+  let torn = 0;
+  let sameAsBackup = flash.length === backupFlash.length;
+  for (let off = 0; off < flash.length; off += pageSize) {
+    const page = flash.subarray(off, off + pageSize);
+    const erased = page.every((b) => b === 0xff);
+    const want = off < padded.length ? padded.subarray(off, off + pageSize) : null;
+    const isWant = want ? page.every((b, i) => b === want[i]) : erased;
+    const isOld = sameAsBackup && page.every((b, i) => b === backupFlash[off + i]);
+    if (!isOld) sameAsBackup = false;
+    if (!isWant) isNew = false;
+    if (!isWant && !erased) torn++;
+  }
+  if (isNew) return 'new';
+  if (sameAsBackup || torn <= MAX_TORN_PAGES) return 'partial';
+  return 'other';
+}
+
+const HEX_MODES: readonly HexMode[] = ['enforce', 'advise', 'skip'];
+const FLASH_KEYS = new Set(['source', 'hexMode', 'eeprom', 'require', 'adapter']);
+/** The largest flash of any MCU the flasher knows: a page's hex beyond it is refused before connecting. */
+const MAX_FLASH = Math.max(...Object.values(MEMORY_MAPS).map((m) => m.regions.flash.size));
+
+interface ParsedFlashOptions {
+  source: ParsedSource;
+  hexMode: HexMode;
+  eeprom: { bytes: string | Uint8Array; layoutMode: LayoutMode } | null;
+  require?: Requirements;
+  adapter?: AdapterHint;
+}
+
+/** `flash()`'s options, read once and checked before connecting (D1). */
+function flashOptions(opts: FlashOptions): ParsedFlashOptions {
+  const err = (what: string) => new AndurilLightError('invalid-options', `Refused: this page called the flasher with options it does not support (${what}). Nothing was written; tell the page's owner.`);
+  if (!opts || typeof opts !== 'object') throw err('no options object');
+  for (const k of Object.keys(opts)) if (!FLASH_KEYS.has(k)) throw err(`${JSON.stringify(k)} is not an option of flash()`);
+  const o = opts as unknown as { [k: string]: unknown };
+  const hexMode: unknown = o.hexMode ?? 'advise';
+  if (!HEX_MODES.includes(hexMode as HexMode)) throw err(`the hex mode ${JSON.stringify(String(hexMode))} is not enforce, advise or skip`);
+  const src: unknown = o.source;
+  let source: ParsedSource;
+  if (src === 'latest') {
+    source = { kind: 'latest' };
+  } else if (src && typeof src === 'object' && 'hex' in src) {
+    if (Object.keys(src).length !== 1) throw err('a hex source takes only "hex"');
+    const hex: unknown = (src as { hex: unknown }).hex;
+    if (!(typeof hex === 'string' || hex instanceof Uint8Array)) {
+      throw new AndurilLightError('invalid-image', 'Refused: the firmware from this page is neither Intel HEX text nor the bytes of a file. Nothing was written.');
+    }
+    const parsed = parseFirmwareHex(typeof hex === 'string' ? hex : hex.slice(), MAX_FLASH);
+    if (!parsed.ok) throw new AndurilLightError('invalid-image', `Refused: ${parsed.problem}. Nothing was written.`, { problems: [parsed.problem] });
+    source = { kind: 'hex', image: parsed.image };
+  } else if (src && typeof src === 'object' && 'build' in src) {
+    const { build, model, ...rest } = src as { build: unknown; model?: unknown };
+    if (Object.keys(rest).length) throw err('a catalog source takes only "build" and "model"');
+    if (typeof build !== 'string' || !MADE_FOR_BUILD.test(build.trim())) throw err('source.build must be a build date YYYY-MM-DD or 0.<commit>');
+    if (model !== undefined && (typeof model !== 'string' || !MADE_FOR_MODEL.test(model.trim()))) throw err('source.model must be a model number such as 0631');
+    source = { kind: 'build', build: build.trim(), model: typeof model === 'string' ? model.trim() : null };
+  } else {
+    throw err('source must be "latest", { build, model? } or { hex }');
+  }
+  let eeprom: ParsedFlashOptions['eeprom'] = null;
+  if (o.eeprom !== undefined) {
+    const e = o.eeprom as { [k: string]: unknown } | null;
+    if (!e || typeof e !== 'object') throw err('eeprom must be { bytes, layoutMode? }');
+    for (const k of Object.keys(e)) if (k !== 'bytes' && k !== 'layoutMode') throw err(`${JSON.stringify(k)} is not an option of eeprom`);
+    const bytes = e.bytes;
+    if (!(typeof bytes === 'string' || bytes instanceof Uint8Array)) {
+      throw new AndurilLightError('invalid-image', 'Refused: no settings image was given (Intel HEX text or bytes). Nothing was written.');
+    }
+    const layoutMode: unknown = e.layoutMode ?? 'advise';
+    if (layoutMode !== 'enforce' && layoutMode !== 'advise' && layoutMode !== 'skip') {
+      throw err(`the layout mode ${JSON.stringify(String(layoutMode))} is not enforce, advise or skip`);
+    }
+    eeprom = { bytes: typeof bytes === 'string' ? bytes : bytes.slice(), layoutMode };
+  }
+  const require = o.require ? { ...(o.require as Requirements) } : undefined;
+  return { source, hexMode: hexMode as HexMode, eeprom, require, adapter: o.adapter as AdapterHint | undefined };
 }

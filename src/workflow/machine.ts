@@ -16,6 +16,7 @@ import { matchBuild, type CatalogSource } from '../lib/build-match';
 import { decode, diff, planWrite, type Change, type Values } from '../lib/settings';
 import { writeCheck, writeCheckText } from '../lib/write-check';
 import { writeSettingsBlock } from '../core/settings-write';
+import { flashImage, fusesUnchanged as fusesSame, imageTooLarge } from '../core/flash-write';
 import {
   describeChange, elementInfo, favouriteLabel, favouriteValueText, findFavourite, fromFavourite, toFavourite, validate, valueOf,
   type ChangeText, type Favourite,
@@ -1273,18 +1274,10 @@ export class Workflow {
     this.unwritten = null;
     this.set({ settings: null });
     const map = MEMORY_MAPS[this.s.device!.mcu];
-    const flash = map.regions.flash;
-    if (image.length > flash.size) {
-      this.set({ notice: faultNotice(`Refused: image is ${image.length} bytes, flash is ${flash.size} bytes.`) });
+    const tooLarge = imageTooLarge(map.mcu, image.length);
+    if (tooLarge) {
+      this.set({ notice: faultNotice(tooLarge) });
       return;
-    }
-    const pageSize = map.flashPageSize;
-    const padded = new Uint8Array(Math.ceil(image.length / pageSize) * pageSize).fill(0xff);
-    padded.set(image);
-    // After chip erase all pages are 0xFF; pages that stay 0xFF need no write.
-    const pages: number[] = [];
-    for (let off = 0; off < padded.length; off += pageSize) {
-      if (padded.subarray(off, off + pageSize).some((b) => b !== 0xff)) pages.push(off);
     }
     this.pendingImage = null;
     const phase = (stage: 'erase' | 'write' | 'verify' | 'fuses' | 'settings', done: number, total: number) =>
@@ -1292,26 +1285,14 @@ export class Workflow {
 
     let verified = false;
     try {
-      phase('erase', 0, 1);
-      await prog.chipErase();
-      for (let i = 0; i < pages.length; i++) {
-        phase('write', i, pages.length);
-        await prog.writeFlashPage(flash.address + pages[i], padded.subarray(pages[i], pages[i] + pageSize));
-      }
-      // Verify the whole image range (not only the written pages).
-      const readBack = new Uint8Array(padded.length);
-      for (let off = 0; off < padded.length; off += READ_CHUNK) {
-        phase('verify', off, padded.length);
-        const n = Math.min(READ_CHUNK, padded.length - off);
-        readBack.set(await prog.readSection('flash', map.mcu, off, n), off);
-      }
-      const bad = padded.findIndex((b, i) => readBack[i] !== b);
-      if (bad >= 0) {
+      const result = await flashImage(prog, map.mcu, image, phase);
+      const padded = result.padded;
+      if (!result.ok) {
         this.set({
           ...this.recoveryAfterFailure(),
           phase: {
             name: 'failed', target, kind: 'verify',
-            error: `Verify failed at flash offset 0x${bad.toString(16)}: wrote 0x${padded[bad].toString(16).padStart(2, '0')}, read 0x${readBack[bad].toString(16).padStart(2, '0')}.`,
+            error: `Verify failed at flash offset 0x${result.offset.toString(16)}: wrote 0x${result.wrote.toString(16).padStart(2, '0')}, read 0x${result.read.toString(16).padStart(2, '0')}.`,
           },
         });
         return;
@@ -1321,9 +1302,7 @@ export class Workflow {
       let fusesUnchanged: boolean | null = null;
       if (this.s.backup) {
         phase('fuses', 0, 1);
-        const f = await prog.readSection('fuses', map.mcu, 0, map.regions.fuses.size);
-        const before = this.s.backup.sections.fuses.data;
-        fusesUnchanged = f.length === before.length && f.every((b, i) => b === before[i]);
+        fusesUnchanged = await fusesSame(prog, map.mcu, this.s.backup.sections.fuses.data);
       }
       // Read the settings the new firmware starts with, still inside the flashing phase so no
       // other action uses the programmer meanwhile (add-settings-after-flash D1).

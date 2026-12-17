@@ -223,3 +223,16 @@ Results of tests on real lights (tasks 1.1–1.3, 6.2, 7.x, 8.x, 9.2 of
                       Serial chooser (Bluetooth only), as before this change (design Risks).
 - Notes:              Spec scenario "Flashing from Android": connect, backup, identify, flash, verify and
                       settings write pass.
+
+### 2026-12-14 – widget flash and retry (add-widget-flash task 5.2): UPDI light
+- Adapter:            thefreeman UPDI pogo adapter (CH340)
+- Tool:               anduril-webflasher dev server, `examples/widget.html`, claude/main with the change applied (uncommitted)
+- 1. 1-step latest:   pass (maintainer): one confirmation, the light runs the new release with the settings read before.
+- 2. Foreign hex:     skipped (maintainer); `advise` and `enforce` are checked by tests and with the dev fake only.
+- 3. Pull adapter:    failed (maintainer): when the retry did not work either, the widget lost the retry and everything
+                      had to start again. Fixed afterwards: the retry key stays when a reconnect finds no light or no
+                      adapter or the retry is cancelled, and a page torn when the connection was cut no longer counts as
+                      "another firmware" (`MAX_TORN_PAGES`).
+- 3. Repeated:        pass (maintainer): adapter pulled during the flash and again during the retry; the retry key
+                      was offered again, and the last retry finished with the new firmware on the light.
+- 4. ISP:             skipped (maintainer): the retry flow is the same on ISP; the UPDI run covers it.
