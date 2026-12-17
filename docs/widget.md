@@ -482,6 +482,41 @@ call `writeEeprom()` with `madeFor` naming the flashed build. It reads a new bac
 backup of the old firmware no longer describes the light). Let your users choose either way if
 you like.
 
+### Updating many lights from your own settings database
+
+A page that keeps each light's settings itself (for example by serial number, with the
+release they belong to) can update a light's firmware and put its settings back in one
+call per light:
+
+```js
+const r = await light.read();                        // backup handed to your page
+const entry = myDb.find(r.serial);                   // your record for this light
+const target = myNewestBuild(r.model);               // e.g. '2026-12-11', chosen by your page
+const bytes = myConvert(entry, r.model, target);     // your settings, encoded for that build
+const result = await light.flash({
+  source: { build: target, model: r.model },
+  eeprom: { bytes, layoutMode: 'enforce' },
+  require: { serial: r.serial },
+});
+myDb.store(r.serial, target, result.settings.eeprom); // the light now runs `target`
+```
+
+- **Name the build** in `source` instead of `'latest'`. Your bytes are encoded for one build,
+  and the newest build in your own data may not be the newest in the catalog. With the build
+  named, `layoutMode: 'enforce'` checks your bytes against that build's layout before
+  anything is erased.
+- **Converting the settings is your page's job** (fields move, appear and disappear between
+  releases). Keep per-light calibration (`voltage_correction`, `therm_cal_offset`): the
+  record belongs to one driver.
+- **A light already on the target build** needs no flash: call `writeEeprom()` with
+  `madeFor: { model, build: target }`. It writes nothing when the light already holds the
+  bytes.
+- **`require: { serial }`** refuses another light put on the adapter between `read()` and
+  the flash. ISP lights have no serial: your page has to know which record it is.
+- **One press per light** stays: the user confirms each flash in the component. A failed
+  flash keeps its retry (see [below](#when-a-flash-fails-retry-and-restore)); store the
+  record only after `flash()` resolves.
+
 ### The confirmation
 
 One confirmation, its **flash** key pressable 0.7 s after it appears and only by the user's own
