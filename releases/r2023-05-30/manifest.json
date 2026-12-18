@@ -1,0 +1,204 @@
+{
+ "schema": 1,
+ "tag": "r2023-05-30",
+ "releaseDate": "2023-05-30",
+ "zip": "",
+ "zipSha256": "",
+ "source": {
+  "release": "https://github.com/ToyKeeper/anduril/releases/tag/r2023-05-30",
+  "tree": "https://github.com/ToyKeeper/anduril/tree/e3798bb",
+  "license": "LICENSE"
+ },
+ "entries": [
+  {
+   "name": "emisar-d4v2",
+   "vendor": "emisar",
+   "modelNumber": "0113",
+   "mcu": "attiny1634",
+   "flashable": "isp",
+   "embeddedVersion": "0113.2023-05-30",
+   "embeddedModelNumber": "0113",
+   "verified": true,
+   "layout": "layouts/emisar-d4v2.json"
+  },
+  {
+   "name": "emisar-d4v2-219",
+   "vendor": "emisar",
+   "modelNumber": "0114",
+   "mcu": "attiny1634",
+   "flashable": "isp",
+   "embeddedVersion": "0114.2023-05-30",
+   "embeddedModelNumber": "0114",
+   "verified": true,
+   "layout": "layouts/emisar-d4v2-219.json"
+  },
+  {
+   "name": "emisar-d4sv2",
+   "vendor": "emisar",
+   "modelNumber": "0133",
+   "mcu": "attiny1634",
+   "flashable": "isp",
+   "embeddedVersion": "0133.2023-05-30",
+   "embeddedModelNumber": "0133",
+   "verified": true,
+   "layout": "layouts/emisar-d4sv2.json"
+  },
+  {
+   "name": "emisar-d4sv2-219",
+   "vendor": "emisar",
+   "modelNumber": "0134",
+   "mcu": "attiny1634",
+   "flashable": "isp",
+   "embeddedVersion": "0134.2023-05-30",
+   "embeddedModelNumber": "0134",
+   "verified": true,
+   "layout": "layouts/emisar-d4sv2-219.json"
+  },
+  {
+   "name": "emisar-2ch",
+   "vendor": "emisar",
+   "modelNumber": "0135",
+   "mcu": "attiny1634",
+   "flashable": "isp",
+   "embeddedVersion": "0135.2023-05-30",
+   "embeddedModelNumber": "0135",
+   "verified": true,
+   "layout": "layouts/emisar-2ch.json"
+  },
+  {
+   "name": "noctigon-kr4",
+   "vendor": "noctigon",
+   "modelNumber": "0211",
+   "mcu": "attiny1634",
+   "flashable": "isp",
+   "embeddedVersion": "0211.2023-05-30",
+   "embeddedModelNumber": "0211",
+   "verified": true,
+   "layout": "layouts/noctigon-kr4.json"
+  },
+  {
+   "name": "noctigon-kr4-nofet",
+   "vendor": "noctigon",
+   "modelNumber": "0212",
+   "mcu": "attiny1634",
+   "flashable": "isp",
+   "embeddedVersion": "0212.2023-05-30",
+   "embeddedModelNumber": "0212",
+   "verified": true,
+   "layout": "layouts/noctigon-kr4-nofet.json"
+  },
+  {
+   "name": "noctigon-kr4-219",
+   "vendor": "noctigon",
+   "modelNumber": "0213",
+   "mcu": "attiny1634",
+   "flashable": "isp",
+   "embeddedVersion": "0213.2023-05-30",
+   "embeddedModelNumber": "0213",
+   "verified": true,
+   "layout": "layouts/noctigon-kr4-219.json"
+  },
+  {
+   "name": "noctigon-kr4-219b",
+   "vendor": "noctigon",
+   "modelNumber": "0214",
+   "mcu": "attiny1634",
+   "flashable": "isp",
+   "embeddedVersion": "0214.2023-05-30",
+   "embeddedModelNumber": "0214",
+   "verified": true,
+   "layout": "layouts/noctigon-kr4-219b.json"
+  },
+  {
+   "name": "noctigon-kr4-2ch",
+   "vendor": "noctigon",
+   "modelNumber": "0215",
+   "mcu": "attiny1634",
+   "flashable": "isp",
+   "embeddedVersion": "0215.2023-05-30",
+   "embeddedModelNumber": "0215",
+   "verified": true,
+   "layout": "layouts/noctigon-kr4-2ch.json"
+  },
+  {
+   "name": "noctigon-dm11-boost",
+   "vendor": "noctigon",
+   "modelNumber": "0273",
+   "mcu": "attiny1634",
+   "flashable": "isp",
+   "embeddedVersion": "0273.2023-05-30",
+   "embeddedModelNumber": "0273",
+   "verified": true,
+   "layout": "layouts/noctigon-dm11-boost.json"
+  },
+  {
+   "name": "sofirn-lt1s-pro",
+   "vendor": "sofirn",
+   "modelNumber": "0623",
+   "mcu": "attiny1616",
+   "flashable": "updi",
+   "embeddedVersion": "0623.2023-05-30",
+   "embeddedModelNumber": "0623",
+   "verified": true,
+   "layout": "layouts/sofirn-lt1s-pro.json"
+  },
+  {
+   "name": "sofirn-sc21-pro",
+   "vendor": "sofirn",
+   "modelNumber": "0632",
+   "mcu": "attiny1616",
+   "flashable": "updi",
+   "embeddedVersion": "0632.2023-05-30",
+   "embeddedModelNumber": "0632",
+   "verified": true,
+   "layout": "layouts/sofirn-sc21-pro.json"
+  },
+  {
+   "name": "wurkkos-ts10",
+   "vendor": "wurkkos",
+   "modelNumber": "0714",
+   "mcu": "attiny1616",
+   "flashable": "updi",
+   "embeddedVersion": "0714.2023-05-30",
+   "embeddedModelNumber": "0714",
+   "verified": true,
+   "layout": "layouts/wurkkos-ts10.json"
+  },
+  {
+   "name": "wurkkos-ts25",
+   "vendor": "wurkkos",
+   "modelNumber": "0715",
+   "mcu": "attiny1616",
+   "flashable": "updi",
+   "embeddedVersion": "0715.2023-05-30",
+   "embeddedModelNumber": "0715",
+   "verified": true,
+   "layout": "layouts/wurkkos-ts25.json"
+  },
+  {
+   "name": "wurkkos-fc13",
+   "vendor": "wurkkos",
+   "modelNumber": "0716",
+   "mcu": "attiny1616",
+   "flashable": "updi",
+   "embeddedVersion": "0716.2023-05-30",
+   "embeddedModelNumber": "0716",
+   "verified": true,
+   "layout": "layouts/wurkkos-fc13.json"
+  },
+  {
+   "name": "wurkkos-ts11",
+   "vendor": "wurkkos",
+   "modelNumber": "0717",
+   "mcu": "attiny1616",
+   "flashable": "updi",
+   "embeddedVersion": "0717.2023-05-30",
+   "embeddedModelNumber": "0717",
+   "verified": true,
+   "layout": "layouts/wurkkos-ts11.json"
+  }
+ ],
+ "modelsWithoutHex": [],
+ "hexWithoutModel": [],
+ "layoutOnly": true
+}

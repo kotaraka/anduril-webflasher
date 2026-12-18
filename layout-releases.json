@@ -1,0 +1,107 @@
+{
+  "schema": 1,
+  "releases": [
+    {
+      "tag": "loneoceans",
+      "releaseDate": "2026-10-22",
+      "hexCount": 0,
+      "manifest": "releases/loneoceans/manifest.json"
+    },
+    {
+      "tag": "loneoceans-30c0e77",
+      "releaseDate": "2026-02-15",
+      "hexCount": 0,
+      "manifest": "releases/loneoceans-30c0e77/manifest.json"
+    },
+    {
+      "tag": "loneoceans-2025",
+      "releaseDate": "2025-12-07",
+      "hexCount": 0,
+      "manifest": "releases/loneoceans-2025/manifest.json"
+    },
+    {
+      "tag": "loneoceans-2025-75114d6",
+      "releaseDate": "2024-09-26",
+      "hexCount": 0,
+      "manifest": "releases/loneoceans-2025-75114d6/manifest.json"
+    },
+    {
+      "tag": "loneoceans-2025-d83ebb7",
+      "releaseDate": "2024-09-18",
+      "hexCount": 0,
+      "manifest": "releases/loneoceans-2025-d83ebb7/manifest.json"
+    },
+    {
+      "tag": "r2024-04-20",
+      "releaseDate": "2024-04-20",
+      "hexCount": 0,
+      "manifest": "releases/r2024-04-20/manifest.json"
+    },
+    {
+      "tag": "r2024-04-01",
+      "releaseDate": "2024-04-01",
+      "hexCount": 0,
+      "manifest": "releases/r2024-04-01/manifest.json"
+    },
+    {
+      "tag": "r2023-12-03",
+      "releaseDate": "2023-12-03",
+      "hexCount": 0,
+      "manifest": "releases/r2023-12-03/manifest.json"
+    },
+    {
+      "tag": "r2023-10-31",
+      "releaseDate": "2023-10-31",
+      "hexCount": 0,
+      "manifest": "releases/r2023-10-31/manifest.json"
+    },
+    {
+      "tag": "r2023-10-01",
+      "releaseDate": "2023-10-01",
+      "hexCount": 0,
+      "manifest": "releases/r2023-10-01/manifest.json"
+    },
+    {
+      "tag": "r2023-06-29",
+      "releaseDate": "2023-06-29",
+      "hexCount": 0,
+      "manifest": "releases/r2023-06-29/manifest.json"
+    },
+    {
+      "tag": "r2023-05-30",
+      "releaseDate": "2023-05-30",
+      "hexCount": 0,
+      "manifest": "releases/r2023-05-30/manifest.json"
+    },
+    {
+      "tag": "loneoceans-fb58c40",
+      "releaseDate": null,
+      "hexCount": 1,
+      "manifest": "releases/loneoceans-fb58c40/manifest.json"
+    },
+    {
+      "tag": "loneoceans-e1917f5",
+      "releaseDate": null,
+      "hexCount": 2,
+      "manifest": "releases/loneoceans-e1917f5/manifest.json"
+    },
+    {
+      "tag": "loneoceans-7b19a51",
+      "releaseDate": null,
+      "hexCount": 5,
+      "manifest": "releases/loneoceans-7b19a51/manifest.json"
+    },
+    {
+      "tag": "loneoceans-721ca98",
+      "releaseDate": null,
+      "hexCount": 2,
+      "manifest": "releases/loneoceans-721ca98/manifest.json"
+    },
+    {
+      "tag": "loneoceans-584d524",
+      "releaseDate": null,
+      "hexCount": 5,
+      "manifest": "releases/loneoceans-584d524/manifest.json"
+    }
+  ]
+}

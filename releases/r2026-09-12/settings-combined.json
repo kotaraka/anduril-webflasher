@@ -1,0 +1,549 @@
+{
+  "schema": 2,
+  "eepStart": 0,
+  "marker": 0,
+  "size": 105,
+  "fields": [
+    {
+      "name": "ramp_style",
+      "offset": 0,
+      "type": "u8",
+      "count": 1,
+      "builds": 85
+    },
+    {
+      "name": "ramp_floors",
+      "offset": 1,
+      "type": "u8",
+      "count": 3,
+      "builds": 85
+    },
+    {
+      "name": "ramp_ceils",
+      "offset": 4,
+      "type": "u8",
+      "count": 3,
+      "builds": 85
+    },
+    {
+      "name": "ramp_stepss",
+      "offset": 7,
+      "type": "u8",
+      "count": 3,
+      "builds": 85
+    },
+    {
+      "name": "ramp_2c_style",
+      "offset": 10,
+      "type": "u8",
+      "count": 1,
+      "builds": 83
+    },
+    {
+      "name": "dont_ramp_after_moon",
+      "offset": 11,
+      "type": "u8",
+      "count": 1,
+      "builds": 83
+    },
+    {
+      "name": "manual_memory",
+      "offset": 12,
+      "type": "u8",
+      "count": 1,
+      "builds": 85
+    },
+    {
+      "name": "manual_memory_timer",
+      "offset": 13,
+      "type": "u8",
+      "count": 1,
+      "builds": 85
+    },
+    {
+      "name": "smooth_steps_style",
+      "offset": 14,
+      "type": "u8",
+      "count": 1,
+      "builds": 83
+    },
+    {
+      "name": "jump_start_level",
+      "offset": 15,
+      "type": "u8",
+      "count": 1,
+      "builds": 21
+    },
+    {
+      "name": "simple_ui_active",
+      "offset": 16,
+      "type": "u8",
+      "count": 1,
+      "builds": 85
+    },
+    {
+      "name": "ramp_2c_style_simple",
+      "offset": 17,
+      "type": "u8",
+      "count": 1,
+      "builds": 83
+    },
+    {
+      "name": "therm_ceil",
+      "offset": 18,
+      "type": "u8",
+      "count": 1,
+      "builds": 83
+    },
+    {
+      "name": "therm_cal_offset",
+      "offset": 19,
+      "type": "i8",
+      "count": 1,
+      "builds": 83
+    },
+    {
+      "name": "voltage_correction",
+      "offset": 20,
+      "type": "u8",
+      "count": 1,
+      "builds": 83
+    },
+    {
+      "name": "auxrgb_off_mode",
+      "offset": 21,
+      "type": "u8",
+      "count": 1,
+      "builds": 49
+    },
+    {
+      "name": "auxrgb_lockout_mode",
+      "offset": 22,
+      "type": "u8",
+      "count": 1,
+      "builds": 49
+    },
+    {
+      "name": "aux1_mode",
+      "offset": 23,
+      "type": "u8",
+      "count": 1,
+      "builds": 25
+    },
+    {
+      "name": "aux_while_on",
+      "offset": 24,
+      "type": "u8",
+      "count": 1,
+      "builds": 74
+    },
+    {
+      "name": "aux_low_ramp_level",
+      "offset": 25,
+      "type": "u8",
+      "count": 1,
+      "builds": 58
+    },
+    {
+      "name": "aux_high_ramp_level",
+      "offset": 26,
+      "type": "u8",
+      "count": 1,
+      "builds": 58
+    },
+    {
+      "name": "post_off_voltage",
+      "offset": 27,
+      "type": "u8",
+      "count": 1,
+      "builds": 49
+    },
+    {
+      "name": "aw2016_level_lo",
+      "offset": 28,
+      "type": "u8",
+      "count": 1,
+      "builds": 1
+    },
+    {
+      "name": "aw2016_level_hi",
+      "offset": 29,
+      "type": "u8",
+      "count": 1,
+      "builds": 1
+    },
+    {
+      "name": "aw2016_level_on",
+      "offset": 30,
+      "type": "u8",
+      "count": 1,
+      "builds": 1
+    },
+    {
+      "name": "aw2016_level_povd",
+      "offset": 31,
+      "type": "u8",
+      "count": 1,
+      "builds": 1
+    },
+    {
+      "name": "channel_mode",
+      "offset": 32,
+      "type": "u8",
+      "count": 1,
+      "builds": 58
+    },
+    {
+      "name": "manual_memory_channel_mode",
+      "offset": 33,
+      "type": "u8",
+      "count": 1,
+      "builds": 58
+    },
+    {
+      "name": "blink_channel",
+      "offset": 34,
+      "type": "u8",
+      "count": 1,
+      "builds": 55
+    },
+    {
+      "name": "channel_mode_args",
+      "offset": 35,
+      "type": "u8",
+      "count": 27,
+      "builds": 23
+    },
+    {
+      "name": "manual_memory_channel_args",
+      "offset": 62,
+      "type": "u8",
+      "count": 27,
+      "builds": 23
+    },
+    {
+      "name": "tint_ramp_style",
+      "offset": 89,
+      "type": "u8",
+      "count": 1,
+      "builds": 23
+    },
+    {
+      "name": "strobe_type",
+      "offset": 90,
+      "type": "u8",
+      "count": 1,
+      "builds": 85
+    },
+    {
+      "name": "strobe_channels",
+      "offset": 91,
+      "type": "u8",
+      "count": 6,
+      "builds": 57
+    },
+    {
+      "name": "strobe_delays",
+      "offset": 97,
+      "type": "u8",
+      "count": 2,
+      "builds": 85
+    },
+    {
+      "name": "bike_flasher_brightness",
+      "offset": 99,
+      "type": "u8",
+      "count": 1,
+      "builds": 85
+    },
+    {
+      "name": "beacon_seconds",
+      "offset": 100,
+      "type": "u8",
+      "count": 1,
+      "builds": 83
+    },
+    {
+      "name": "autolock_time",
+      "offset": 101,
+      "type": "u8",
+      "count": 1,
+      "builds": 85
+    },
+    {
+      "name": "tactical_levels",
+      "offset": 102,
+      "type": "u8",
+      "count": 3,
+      "builds": 65
+    }
+  ],
+  "defaults": "00010a0a82828201070501000000011501002d00141839310100180402080d060000000000000000000000000000000080000000000000808000800000ff0000000000000000000000000080000000000000808000800000ff00040000000000002943320200781e98",
+  "build": {
+    "commit": "66a469d",
+    "toolchain": "gcc-avr (ubuntu:26.04, upstream DFPs)"
+  },
+  "facts": {
+    "rampSize": 150,
+    "channelModes": [
+      {
+        "name": "CM_MAIN",
+        "value": 0,
+        "builds": 45
+      },
+      {
+        "name": "CM_AUXRED",
+        "value": 1,
+        "builds": 49
+      },
+      {
+        "name": "CM_AUXYEL",
+        "value": 2,
+        "builds": 49
+      },
+      {
+        "name": "CM_AUXGRN",
+        "value": 3,
+        "builds": 49
+      },
+      {
+        "name": "CM_AUXCYN",
+        "value": 4,
+        "builds": 49
+      },
+      {
+        "name": "CM_AUXBLU",
+        "value": 5,
+        "builds": 49
+      },
+      {
+        "name": "CM_AUXPRP",
+        "value": 6,
+        "builds": 49
+      },
+      {
+        "name": "CM_AUXWHT",
+        "value": 7,
+        "builds": 49
+      },
+      {
+        "name": "CM_HSV",
+        "value": 8,
+        "builds": 12
+      },
+      {
+        "name": "CM_AUX",
+        "value": 9,
+        "builds": 7
+      },
+      {
+        "name": "CM_CH1",
+        "value": 10,
+        "builds": 11
+      },
+      {
+        "name": "CM_CH2",
+        "value": 11,
+        "builds": 10
+      },
+      {
+        "name": "CM_BOTH",
+        "value": 12,
+        "builds": 10
+      },
+      {
+        "name": "CM_BLEND",
+        "value": 13,
+        "builds": 10
+      },
+      {
+        "name": "CM_AUTO",
+        "value": 14,
+        "builds": 10
+      },
+      {
+        "name": "CM_CH1_FET",
+        "value": 15,
+        "builds": 1
+      },
+      {
+        "name": "CM_MAIN2",
+        "value": 16,
+        "builds": 1
+      },
+      {
+        "name": "CM_LED3",
+        "value": 17,
+        "builds": 1
+      },
+      {
+        "name": "CM_LED4",
+        "value": 18,
+        "builds": 1
+      },
+      {
+        "name": "CM_ALL",
+        "value": 19,
+        "builds": 1
+      },
+      {
+        "name": "CM_BLEND34A",
+        "value": 20,
+        "builds": 1
+      },
+      {
+        "name": "CM_BLEND34B",
+        "value": 21,
+        "builds": 1
+      },
+      {
+        "name": "CM_AUTO3",
+        "value": 22,
+        "builds": 2
+      },
+      {
+        "name": "CM_WHITE",
+        "value": 23,
+        "builds": 1
+      },
+      {
+        "name": "CM_AUTO2",
+        "value": 24,
+        "builds": 1
+      },
+      {
+        "name": "CM_RED",
+        "value": 25,
+        "builds": 1
+      },
+      {
+        "name": "CM_WHITE_RED",
+        "value": 26,
+        "builds": 1
+      }
+    ],
+    "strobeModes": [
+      {
+        "name": "party_strobe_e",
+        "value": 0,
+        "builds": 85
+      },
+      {
+        "name": "tactical_strobe_e",
+        "value": 1,
+        "builds": 85
+      },
+      {
+        "name": "police_color_strobe_e",
+        "value": 2,
+        "builds": 49
+      },
+      {
+        "name": "lightning_storm_e",
+        "value": 3,
+        "builds": 85
+      },
+      {
+        "name": "candle_mode_e",
+        "value": 4,
+        "builds": 85
+      },
+      {
+        "name": "bike_flasher_e",
+        "value": 5,
+        "builds": 85
+      }
+    ],
+    "auxPatterns": [
+      {
+        "name": "aux_off_e",
+        "value": 0,
+        "builds": 74
+      },
+      {
+        "name": "aux_low_e",
+        "value": 1,
+        "builds": 74
+      },
+      {
+        "name": "aux_high_e",
+        "value": 2,
+        "builds": 74
+      },
+      {
+        "name": "aux_blinking_e",
+        "value": 3,
+        "builds": 74
+      },
+      {
+        "name": "aux_blinking_2_e",
+        "value": 4,
+        "builds": 49
+      },
+      {
+        "name": "aux_blinking_3_e",
+        "value": 5,
+        "builds": 49
+      }
+    ],
+    "auxColours": [
+      {
+        "name": "aux_rgb_red_e",
+        "value": 0,
+        "builds": 49
+      },
+      {
+        "name": "aux_rgb_yellow_e",
+        "value": 1,
+        "builds": 49
+      },
+      {
+        "name": "aux_rgb_green_e",
+        "value": 2,
+        "builds": 49
+      },
+      {
+        "name": "aux_rgb_cyan_e",
+        "value": 3,
+        "builds": 49
+      },
+      {
+        "name": "aux_rgb_blue_e",
+        "value": 4,
+        "builds": 49
+      },
+      {
+        "name": "aux_rgb_purple_e",
+        "value": 5,
+        "builds": 49
+      },
+      {
+        "name": "aux_rgb_white_e",
+        "value": 6,
+        "builds": 49
+      },
+      {
+        "name": "aux_rgb_disco_e",
+        "value": 7,
+        "builds": 49
+      },
+      {
+        "name": "aux_rgb_rainbow_e",
+        "value": 8,
+        "builds": 49
+      },
+      {
+        "name": "aux_rgb_voltage_e",
+        "value": 9,
+        "builds": 49
+      },
+      {
+        "name": "aux_rgb_voltage_again_e",
+        "value": 10,
+        "builds": 49
+      }
+    ]
+  },
+  "combined": true,
+  "builds": 85
+}
