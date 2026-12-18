@@ -2,12 +2,6 @@
   "schema": 1,
   "releases": [
     {
-      "tag": "r2025-07-07",
-      "releaseDate": "2025-07-07",
-      "hexCount": 77,
-      "manifest": "releases/r2025-07-07/manifest.json"
-    },
-    {
       "tag": "loneoceans-fb58c40",
       "releaseDate": null,
       "hexCount": 1,
