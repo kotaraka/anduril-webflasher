@@ -68,3 +68,26 @@ describe('UpdiProgrammer.writeEeprom (add-eeprom-editor D6)', () => {
     expect(writes).toEqual(['1405:7', '1406:8']);
   });
 });
+
+describe('UpdiProgrammer: reopening a port it just closed', () => {
+  it('waits REOPEN_GAP_MS after the close before opening the port again', async () => {
+    const { REOPEN_GAP_MS } = await import('../src/workflow/updi-programmer');
+    const opened: number[] = [];
+    const port = {
+      readable: null, writable: null,
+      open: async () => { opened.push(Date.now()); throw new Error('stop here'); },
+      close: async () => undefined,
+      setSignals: async () => undefined,
+    } as unknown as SerialPort;
+    const p = new UpdiProgrammer(port);
+    await p.disconnect();
+    const closed = Date.now();
+    await new UpdiProgrammer(port).connect().catch(() => undefined);
+    expect(opened[0] - closed).toBeGreaterThanOrEqual(REOPEN_GAP_MS - 20);
+    // a port never closed by us opens at once
+    const fresh = { ...port, open: async () => { opened.push(Date.now()); throw new Error('stop'); } } as unknown as SerialPort;
+    const t = Date.now();
+    await new UpdiProgrammer(fresh).connect().catch(() => undefined);
+    expect(opened[1] - t).toBeLessThan(200);
+  }, 10_000);
+});
