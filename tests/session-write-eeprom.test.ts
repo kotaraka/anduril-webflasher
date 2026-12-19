@@ -670,3 +670,40 @@ describe('writeEeprom and write(): builds from a checkout without release tags (
     });
   });
 });
+
+describe('writeEeprom: the adapter replugged while the confirmation waits (Reforge, 2026-12-18)', () => {
+  const unplug = (f: FakeProgrammer) => {
+    const lost = async () => { throw new Error('Not connected'); };
+    Object.assign(f, { readSignature: lost, readSection: lost, readSerial: lost, writeEeprom: lost });
+  };
+
+  it.each([
+    ['a catalog light (its layout)', () => lightOf(NEW, 'hank-lume-x1')],
+    ['a light the catalog does not know (bytes)', () => unknownLight()],
+  ])('reconnects and writes the same light: %s', async (_what, make) => {
+    const first = make();
+    const again = make();
+    const { s, open } = session([first, again]);
+    const w = s.writeEeprom({ eeprom: edited(first, (e) => { e[ceil] = 120; }), madeFor: made });
+    await confirming(s);
+    unplug(first);
+    s.confirm();
+    await w;
+    expect(open).toHaveBeenCalledTimes(2);
+    expect(again.region('eeprom')[ceil]).toBe(120);
+  });
+
+  it('refuses another light on the adapter, writing nothing', async () => {
+    const first = unknownLight();
+    const other = unknownLight();
+    other.setSerial('0102030405060708090a0b0c0d0e0f10');
+    const { s } = session([first, other]);
+    const before = other.region('eeprom').slice();
+    const w = s.writeEeprom({ eeprom: edited(first, (e) => { e[ceil] = 120; }), madeFor: made });
+    await confirming(s);
+    unplug(first);
+    s.confirm();
+    expect((await rejection(w)).code).toBe('light-changed');
+    expect(other.region('eeprom')).toEqual(before);
+  });
+});

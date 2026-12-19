@@ -820,6 +820,7 @@ export class Session {
       name: 'confirming', changes: [], version,
       bytes: { madeFor: version.madeFor, identified: this.identified(), note, layoutMode, warnings, bytes },
     });
+    await this.reconnectSame();
     const prog = this.prog!;
     const mcu = this.s.device!.mcu;
     let result;
@@ -1413,6 +1414,7 @@ export class Session {
   }
 
   private async writeConfirmed(layout: EepromLayout, values: number[][], pending: PendingChange[]): Promise<WriteResult & { plan: WritePlan }> {
+    await this.reconnectSame();
     const prog = this.prog!;
     const mcu = this.s.device!.mcu;
     const planned = this.s.eeprom!;

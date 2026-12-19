@@ -248,6 +248,9 @@ Results of tests on real lights (tasks 1.1–1.3, 6.2, 7.x, 8.x, 9.2 of
 - Follow-up:          the gap alone did not help when the adapter's USB cable was unplugged and replugged between lights
                       (Windows played the connect sound, the read failed; a second replug after the failure worked). The
                       port stayed open over the replug. `UpdiProgrammer` now closes it on the port's `disconnect` event.
+- Follow-up 2:        then robust between lights; a replug while a flash or settings write waited for its confirmation
+                      still failed at the press. The session now reconnects after the confirmation and goes on only with
+                      the light that was read (signature and serial, then the EEPROM recheck); another light is refused.
 - Follow-up 2:        with the port closed at the unplug, an adapter replugged while the flash confirmation waited made the
                       flash key fail. `flash()` now reconnects after the confirmation (`reconnectSame`) and goes on only
                       with the light that was read (same signature and serial); a light without a serial is refused.
