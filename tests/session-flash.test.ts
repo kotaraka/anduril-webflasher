@@ -486,7 +486,7 @@ describe('flash: retry (add-widget-flash 2.7)', () => {
     const { s } = session([fake, fake]);
     const p = s.flash({ source: 'latest' });
     await confirming(s);
-    fake.failReadAfter = 2; // during the read-back, after every page was written
+    fake.failReadAfter = 4; // during the read-back, after every page was written (2 more: the same-light check after the confirmation)
     s.confirm();
     expect((await rejection(p)).code).toBe('connection');
     expect(fake.flashImage().subarray(0, hexOf(NEW, SP10).length)).toEqual(hexOf(NEW, SP10));
@@ -656,5 +656,40 @@ describe('flash: the session rules of write() (add-widget-flash 2.8)', () => {
     const r = await s.read();
     expect(handed).toHaveLength(2);
     expect(r).toMatchObject({ model: '0631', build: '2026-12-11' });
+  });
+});
+
+describe('flash: the adapter replugged while the confirmation waits (Reforge, 2026-12-18)', () => {
+  /** The first connection's port closed at the unplug: every call on it fails. */
+  const unplug = (f: FakeProgrammer) => {
+    const lost = async () => { throw new Error('Not connected'); };
+    Object.assign(f, { readSignature: lost, readSection: lost, readSerial: lost, chipErase: lost, writeFlashPage: lost, writeEeprom: lost });
+  };
+
+  it('reconnects and flashes the same light', async () => {
+    const first = sp10();
+    const again = sp10();
+    const { s, open } = session([first, again]);
+    const p = s.flash({ source: 'latest' });
+    await confirming(s);
+    unplug(first);
+    s.confirm();
+    const r = await p;
+    expect(open).toHaveBeenCalledTimes(2);
+    expect(r.flashVerified).toBe(true);
+    expect(erased(again)).toBe(true);
+  });
+
+  it('refuses another light on the adapter, writing nothing', async () => {
+    const first = sp10();
+    const other = sp10({ serial: '0102030405060708090a' });
+    const { s } = session([first, other]);
+    const p = s.flash({ source: 'latest' });
+    await confirming(s);
+    unplug(first);
+    s.confirm();
+    const e = await rejection(p);
+    expect(e.code).toBe('light-changed');
+    expect(erased(other)).toBe(false);
   });
 });

@@ -578,6 +578,7 @@ export class Session {
           },
         },
       });
+      await this.reconnectSame();
       await this.recheck(this.s.eeprom!);
       const d = this.s.device!;
       return this.runStages({
@@ -861,6 +862,32 @@ export class Session {
    * D5: the light is read again after the user's press. Another light on the clip (ISP MCUs have
    * no serial number) or a change during the confirmation shows in its EEPROM.
    */
+  /**
+   * After the confirmation: the adapter may have been unplugged and plugged back while it waited (the UPDI
+   * programmer closes its port at the unplug). Reconnect, and go on only with the light that was read: same
+   * signature and serial number. A light without a serial (ISP) can't be told apart, so it is read again first.
+   * `recheck` then compares its EEPROM with the backup's.
+   */
+  private async reconnectSame(): Promise<void> {
+    if (await this.sameLight()) return;
+    const was = this.s.device!;
+    if (!was.serial) {
+      throw new AndurilLightError('light-changed', 'Refused: the connection to the light was lost while waiting, and a light without a serial number can\'t be told apart from another. Nothing was written; read the light again.');
+    }
+    await this.drop();
+    try {
+      await this.connect({ serial: was.serial });
+    } catch (e) {
+      if (e instanceof AndurilLightError && e.code === 'mismatch') {
+        throw new AndurilLightError('light-changed', 'Refused: another light is on the adapter than the one that was read. Nothing was written; read the light again.');
+      }
+      throw e;
+    }
+    if (this.s.device!.signature !== was.signature) {
+      throw new AndurilLightError('light-changed', 'Refused: another light is on the adapter than the one that was read. Nothing was written; read the light again.');
+    }
+  }
+
   private async recheck(planned: Uint8Array): Promise<void> {
     this.set({ phase: { name: 'writing', progress: { done: 0, total: 1 } } });
     const now = await this.prog!.readSection('eeprom', this.s.device!.mcu, 0, planned.length);
