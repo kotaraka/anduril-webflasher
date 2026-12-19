@@ -198,7 +198,8 @@ export const SEMANTICS: Record<string, FieldMeaning> = {
   // fsm/adc.h: `VOLTAGE_CORRECTION (cfg.voltage_correction - 20)`, "1" is -0.19V, "20" 0.00V, "40" +0.20V
   voltage_correction: {
     label: 'Voltage correction', group: 'voltage', help: 'Corrects the battery voltage the light measures, in 0.01 V steps; 20 clicks means no correction. On the light: battery check, 7H, item 1.',
-    kind: { kind: 'number', min: 1, max: 40, unit: 'V', display: { offset: 20, step: 0.01, digits: 2, signed: true } }, portable: false,
+    // 0 is −0.20 V: the light's UI doesn't set it, but the firmware applies it (a correction carried over from the 0.04 V scale)
+    kind: { kind: 'number', min: 0, max: 40, unit: 'V', display: { offset: 20, step: 0.01, digits: 2, signed: true } }, portable: false,
   },
 
   // ---- aux LEDs ----
@@ -327,12 +328,15 @@ export const SEMANTICS: Record<string, FieldMeaning> = {
   // ui/anduril/strobe-modes.c: `nice_delay_ms(del)` per flash, adjusted between 8 and 254
   strobe_delays: {
     label: 'Strobe speed', group: 'strobes', help: 'Time between flashes; lower is faster.',
-    kind: { kind: 'number', min: 8, max: 254, unit: 'ms' },
+    // ui/anduril/strobe-modes.c: holding keeps it between 8 and 254, but the slower step goes up to 255
+    kind: { kind: 'number', min: 8, max: 255, unit: 'ms' },
     elements: [{ label: 'party strobe' }, { label: 'tactical strobe' }],
   },
-  // ui/anduril/strobe-modes.c: kept between 2 and MAX_BIKING_LEVEL (strobe-modes.h, 120)
+  // ui/anduril/strobe-modes.c: the UI keeps it between 2 and MAX_BIKING_LEVEL (strobe-modes.h, 120), but until "saner
+  // defaults for the default biking level" its factory default was MAX_1x7135, 130-150 on lights with a linear driver
+  // (the 2023 releases): any level of the ramp is a value a light can hold
   bike_flasher_brightness: {
-    label: 'Bike flasher level', group: 'strobes', help: 'Brightness of the bike flasher.', kind: { kind: 'level', min: 2, max: 120 },
+    label: 'Bike flasher level', group: 'strobes', help: 'Brightness of the bike flasher.', kind: { kind: 'level', min: 2 },
   },
   // ui/anduril/beacon-mode.c: `nice_delay_ms(beacon_seconds * 1000 ...)`, set as `1 + hold seconds`
   beacon_seconds: {
