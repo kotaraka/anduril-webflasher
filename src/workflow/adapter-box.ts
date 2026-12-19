@@ -1,7 +1,8 @@
 /**
  * The adapter box (Reforge, 2026-12-19): the adapters this site may use, by chip, and whether one is open. A page
  * can't learn a serial port's OS name (COM5, /dev/ttyUSB0): Web Serial gives only the USB ids (`getInfo()`), so the
- * chip is named from them. Browsers list a granted adapter only while it's plugged in.
+ * chip is named from them. Browsers list a granted adapter only while it's plugged in, and Chrome drops its permission for
+ * a USB device without a serial number (most USBasps) when it's unplugged: such one shows again once it's chosen again.
  */
 import type { Granted } from './adapter';
 import type { UsbDeviceLike } from './usbasp-programmer';

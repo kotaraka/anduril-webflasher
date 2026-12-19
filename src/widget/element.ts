@@ -80,8 +80,6 @@ export class AndurilLightElement extends HTMLElement {
   private opened: SerialPort | UsbDeviceLike | null = null;
   private readonly onPlug = () => { void this.refreshAdapters(); };
   private shownDevice = false;
-  /** The box also looks every 2 s while on the page: a USBasp's plug-in event didn't reach the page (Windows). */
-  private adapterPoll: ReturnType<typeof setInterval> | null = null;
   private adapterSig = '';
 
   constructor() {
@@ -441,7 +439,6 @@ export class AndurilLightElement extends HTMLElement {
     const n = this.nav() as unknown as { serial?: EventTarget; usb?: EventTarget };
     for (const t of [n.serial, n.usb]) for (const ev of ['connect', 'disconnect']) t?.addEventListener?.(ev, this.onPlug);
     void this.refreshAdapters();
-    this.adapterPoll ??= setInterval(() => { if (!this.session.busy) void this.refreshAdapters(); }, 2000);
   }
 
   /**
@@ -453,7 +450,6 @@ export class AndurilLightElement extends HTMLElement {
       if (this.isConnected) return;
       const n = this.nav() as unknown as { serial?: EventTarget; usb?: EventTarget };
       for (const t of [n.serial, n.usb]) for (const ev of ['connect', 'disconnect']) t?.removeEventListener?.(ev, this.onPlug);
-      if (this.adapterPoll) { clearInterval(this.adapterPoll); this.adapterPoll = null; }
       this.settleWaiting(null);
       void this.session.startOver();
     });
