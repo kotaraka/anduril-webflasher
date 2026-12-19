@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import type { EepromLayout } from '../src/lib/manifest';
 import { defaultsOf, valuesOf, type Values } from '../src/lib/settings';
 import {
-  describe, describeChange, favouriteLabel, favouriteValueText, fromFavourite, rangeOf, toFavourite, toRaw, valueText, type Favourite, type Setting,
+  describe, describeChange, favouriteLabel, favouriteValueText, fromFavourite, rangeOf, toFavourite, toRaw, validate, valueText, type Favourite, type Setting,
 } from '../src/lib/settings-model';
 import { ingestedLayouts } from './helpers';
 
@@ -196,8 +196,10 @@ group('toFavourite / fromFavourite (2.2)', () => {
     expect(fromFavourite(e01, f as Favourite)).toMatchObject({ raw: 130 });
     // scales by ramp size, and refuses what falls outside the range
     expect(fromFavourite(d4v2, { field: 'ramp_ceils', element: 0, value: { level: 65, of: 75 } })).toMatchObject({ raw: 130 });
-    expect(fromFavourite(d4v2, { field: 'bike_flasher_brightness', element: null, value: { level: 140, of: 150 } }))
-      .toEqual({ reason: expect.stringMatching(/^level 140 of 150 is outside this build’s range \(2 to 120\)$/) });
+    // the bike flasher holds any level of the ramp from 2 (a 2023 linear-driver light ships 130-150)
+    expect(fromFavourite(d4v2, { field: 'bike_flasher_brightness', element: null, value: { level: 140, of: 150 } })).toMatchObject({ raw: 140 });
+    expect(fromFavourite(d4v2, { field: 'bike_flasher_brightness', element: null, value: { level: 1, of: 150 } }))
+      .toEqual({ reason: expect.stringMatching(/^level 1 of 150 is outside this build’s range \(2 to 150\)$/) });
   });
 
   it('refuses an unnamed aux colour and calibration settings', () => {
@@ -273,5 +275,17 @@ group('favourites from the combined layout (2.3)', () => {
       }
     });
     expect(made).toBeGreaterThan(500);
+  });
+});
+
+group('ranges that follow the firmware (Reforge, 2026-12-19)', () => {
+  it('a 2023 bike flasher default above 120, a −0.20 V correction and a strobe speed of 255 are valid', () => {
+    const f = (k: string) => d4v2.fields.find((x) => x.name === k)!;
+    expect(validate(d4v2, f('bike_flasher_brightness'), 0, '130')).not.toHaveProperty('error');
+    expect(validate(d4v2, f('bike_flasher_brightness'), 0, '1')).toHaveProperty('error');
+    expect(validate(d4v2, f('strobe_delays'), 0, '255')).not.toHaveProperty('error');
+    expect(validate(d4v2, f('strobe_delays'), 0, '7')).toHaveProperty('error');
+    expect(validate(d4v2, f('voltage_correction'), 0, '0')).not.toHaveProperty('error');
+    expect(validate(d4v2, f('voltage_correction'), 0, '41')).toHaveProperty('error');
   });
 });
