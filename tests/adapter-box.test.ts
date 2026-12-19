@@ -48,6 +48,10 @@ describe('adapter box', () => {
     expect(v(adapterRows({ ports: [a], usbasps: [] }, null), true)).toMatch(/data-action="forget-adapter-0" disabled/);
   });
 
+  it('sits in the row of the connect keys', () => {
+    expect(v([])).toMatch(/<p class="actions">.*data-action="connect-updi".*<span class="adapter-box"[^>]*><\/span><\/p>/s);
+  });
+
   it('is not shown in a browser that reaches no adapter', () => {
     expect(view({ state: initialState(), apis: { serial: false, usb: false }, waitingForConnect: false, busy: false, adapters: [] }).html).not.toContain('adapter-box');
   });

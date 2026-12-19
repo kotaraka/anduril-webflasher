@@ -37,9 +37,9 @@ export interface ViewInput {
 function adapterBox(v: ViewInput): Raw {
   if (!v.apis.serial && !v.apis.usb) return html``;
   const rows = v.adapters ?? [];
-  if (!rows.length) return html`<p class="adapters"><span class="adapter-box" aria-label="no adapter assigned"></span></p>`;
-  return html`<p class="adapters">${rows.map((r, i) => html`<span class="adapter-box">${adapterText(r)}</span>${
-    key('forget', `forget-adapter-${i}`, 'plain', v.busy || r.status === 'connected')}`)}</p>`;
+  if (!rows.length) return html`<span class="adapter-box" aria-label="no adapter assigned"></span>`;
+  return html`${rows.map((r, i) => html`<span class="adapter-box">${adapterText(r)}</span>${
+    key('forget', `forget-adapter-${i}`, 'plain', v.busy || r.status === 'connected')}`)}`;
 }
 
 export const UNSUPPORTED_TEXT =
@@ -115,7 +115,8 @@ function connectKeys(v: ViewInput, waiting: boolean): Raw {
     v.apis.serial ? key('UPDI adapter (serial)', 'connect-updi', waiting ? 'primary' : 'plain') : '',
     v.apis.usb ? key('USBasp (ISP)', 'connect-usbasp') : '',
   ];
-  return html`<p class="actions">${keys}${waiting ? key('cancel', 'connect-cancel') : ''}</p>`;
+  // the adapter box on the same row as the connect keys (the status lamps keep the line under the display)
+  return html`<p class="actions">${keys}${waiting ? key('cancel', 'connect-cancel') : ''}${adapterBox(v)}</p>`;
 }
 
 function step(v: ViewInput): Raw {
@@ -388,7 +389,6 @@ export function view(v: ViewInput): Raw {
   return html`<div class="root" part="panel">
     ${display(displayData(s), readingWord(s))}
     ${statusOf(v)}
-    ${adapterBox(v)}
     <div class="step" aria-live="polite">${step(v)}</div>
     ${shownNotice}
   </div>`;
