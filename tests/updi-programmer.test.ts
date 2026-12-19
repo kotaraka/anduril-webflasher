@@ -91,3 +91,25 @@ describe('UpdiProgrammer: reopening a port it just closed', () => {
     expect(opened[1] - t).toBeLessThan(200);
   }, 10_000);
 });
+
+describe('UpdiProgrammer: the adapter unplugged while connected', () => {
+  it('closes the port at once and is no longer connected', async () => {
+    const calls: string[] = [];
+    const port = Object.assign(new EventTarget(), {
+      readable: null, writable: null,
+      close: async () => { calls.push('close'); },
+    }) as unknown as SerialPort;
+    const p = new UpdiProgrammer(port);
+    (p as unknown as { app: unknown }).app = { readData: async () => new Uint8Array(3) };
+    // as connect() does once the port is open
+    port.addEventListener('disconnect', (p as unknown as { onLost: () => void }).onLost);
+    port.dispatchEvent(new Event('disconnect'));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(calls).toEqual(['close']);
+    await expect(p.readSignature()).rejects.toThrow('Not connected');
+    // closed: a second unplug event does nothing
+    port.dispatchEvent(new Event('disconnect'));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(calls).toEqual(['close']);
+  });
+});
