@@ -78,7 +78,21 @@ export class AndurilLightElement extends HTMLElement {
   /** The adapter box: the granted, plugged-in adapters, and the one opened last. */
   private adapters: AdapterRow[] | undefined;
   private opened: SerialPort | UsbDeviceLike | null = null;
-  private readonly onPlug = () => { void this.refreshAdapters(); };
+  /** Plugged in or out: a newly plugged-in adapter this site may use replaces the others (one adapter at a time). */
+  private readonly onPlug = (e: Event) => {
+    const n = this.nav() as unknown as { serial?: EventTarget };
+    const added = e.type !== 'connect' ? null
+      : (e as unknown as { device?: UsbDeviceLike }).device ?? (e.target && e.target !== n.serial ? e.target as unknown as SerialPort : null);
+    if (added) { void this.keepOnly(added); return; }
+    if (e.type !== 'connect') { void this.refreshAdapters(); return; }
+    // the event didn't say which adapter: the one new in the list is the one plugged in
+    void (async () => {
+      const before = new Set((this.adapters ?? []).map((r) => r.handle));
+      const g = await grantedAdapters(this.env());
+      const fresh = ([...g.ports, ...g.usbasps] as (SerialPort | UsbDeviceLike)[]).filter((h) => !before.has(h));
+      await (fresh.length === 1 ? this.keepOnly(fresh[0]) : this.refreshAdapters());
+    })();
+  };
   private shownDevice = false;
   private adapterSig = '';
 
@@ -263,8 +277,26 @@ export class AndurilLightElement extends HTMLElement {
   private async track(p: Promise<Programmer>, env: AdapterEnv): Promise<Programmer> {
     const prog = await p;
     this.opened = env.last?.port ?? env.last?.device ?? null;
-    void this.refreshAdapters();
+    void (this.opened ? this.keepOnly(this.opened) : this.refreshAdapters());
     return prog;
+  }
+
+  /**
+   * One adapter at a time: the one just chosen or plugged in stays, the others this site may use are forgotten (the
+   * next connect of one of them asks again). Never the adapter the session has open, nor while it's busy.
+   */
+  private async keepOnly(keep: SerialPort | UsbDeviceLike): Promise<void> {
+    const env = this.env();
+    if ((env.serial || env.usb) && !this.session.busy) {
+      const g = await grantedAdapters(env);
+      const open = this.session.state.device ? this.opened : null;
+      for (const h of [...g.ports, ...g.usbasps] as unknown[]) {
+        if (h === keep || h === open) continue;
+        try { await (h as { forget?: () => Promise<void> }).forget?.(); } catch { /* the browser keeps it */ }
+      }
+      if (this.opened !== keep && this.opened !== open) this.opened = null;
+    }
+    await this.refreshAdapters();
   }
 
   private async refreshAdapters(): Promise<void> {
