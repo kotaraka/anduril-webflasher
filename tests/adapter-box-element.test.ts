@@ -59,6 +59,40 @@ describe('adapter box: one adapter at a time', () => {
     el.remove();
   });
 
+  it('select-only: the key opens the chooser and keeps the adapter picked, without reading the light', async () => {
+    const { ports, forgot, port, serial, el } = setup();
+    const com1 = port('COM1'), ch340 = port('CH340', 0x1a86, 0x7523);
+    ports.push(com1);
+    let asked = 0;
+    serial.requestPort = async () => { asked++; ports.push(ch340); return ch340 as never; };
+    el.setAttribute('select-only', '');
+    document.body.append(el);
+    await new Promise((r) => setTimeout(r, 0));
+    (el.shadowRoot!.querySelector('[data-action="connect-updi"]') as HTMLButtonElement).click();
+    for (let i = 0; i < 4; i++) await new Promise((r) => setTimeout(r, 0));
+    expect(asked).toBe(1);
+    expect(forgot).toEqual(['COM1']);
+    expect(boxes(el)).toEqual(['UPDI adapter: CH340, plugged in']);
+    const session = (el as unknown as { session: { state: { phase: { name: string }; device: unknown } } }).session;
+    expect(session.state.phase.name).toBe('idle');      // nothing read
+    expect(session.state.device).toBeNull();
+    el.remove();
+  });
+
+  it('select-only: a closed chooser changes nothing', async () => {
+    const { ports, forgot, port, serial, el } = setup();
+    ports.push(port('CH340', 0x1a86, 0x7523));
+    serial.requestPort = async () => { throw Object.assign(new Error('No port selected by the user.'), { name: 'NotFoundError' }); };
+    el.setAttribute('select-only', '');
+    document.body.append(el);
+    await new Promise((r) => setTimeout(r, 0));
+    (el.shadowRoot!.querySelector('[data-action="connect-updi"]') as HTMLButtonElement).click();
+    for (let i = 0; i < 4; i++) await new Promise((r) => setTimeout(r, 0));
+    expect(forgot).toEqual([]);
+    expect(boxes(el)).toEqual(['UPDI adapter: CH340, plugged in']);
+    el.remove();
+  });
+
   it('says "Not selected" when there is no adapter', async () => {
     const { el } = setup();
     document.body.append(el);

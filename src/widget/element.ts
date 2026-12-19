@@ -12,6 +12,7 @@ import { catalogSource } from '../lib/catalog-source';
 import { devCatalog } from '../dev-catalog';
 import type { CatalogSource } from '../lib/build-match';
 import { grantedAdapters, openAdapter, singleGranted, type AdapterEnv } from '../workflow/adapter';
+import { USBASP_FILTER } from '../workflow/usbasp-programmer';
 import { adapterRows, type AdapterRow } from '../workflow/adapter-box';
 import type { Programmer } from '../workflow/programmer';
 import type { UsbDeviceLike, UsbLike } from '../workflow/usbasp-programmer';
@@ -282,6 +283,30 @@ export class AndurilLightElement extends HTMLElement {
   }
 
   /**
+   * `select-only`: the connect keys open the browser's chooser and keep the adapter picked, nothing more; the host's
+   * own keys read or write later, with it. A closed chooser changes nothing.
+   */
+  private async selectAdapter(choice: Choice): Promise<void> {
+    const env = this.env();
+    let picked: SerialPort | UsbDeviceLike;
+    try {
+      if (choice === 'updi') {
+        if (!env.serial) return;
+        picked = await env.serial.requestPort();
+      } else {
+        if (!env.usb) return;
+        picked = await env.usb.requestDevice({ filters: [USBASP_FILTER] });
+      }
+    } catch { return; }
+    // another adapter than the one a light is connected through: let that connection go, so the next read uses this one
+    if (this.session.state.device && picked !== this.opened && !this.session.busy) {
+      try { await this.session.startOver(); } catch { /* reads anyway */ }
+      this.opened = null;
+    }
+    await this.keepOnly(picked);
+  }
+
+  /**
    * One adapter at a time: the one just chosen or plugged in stays, the others this site may use are forgotten (the
    * next connect of one of them asks again). Never the adapter the session has open, nor while it's busy.
    */
@@ -357,7 +382,10 @@ export class AndurilLightElement extends HTMLElement {
       case 'connect-usbasp': {
         const choice: Choice = action === 'connect-updi' ? 'updi' : 'usbasp';
         if (this.waiting) this.settleWaiting(choice);
-        else if (!this.session.busy) {
+        else if (this.hasAttribute('select-only')) {
+          // the host reads and writes with its own keys: these only choose the adapter
+          if (!this.session.busy) void this.selectAdapter(choice);
+        } else if (!this.session.busy) {
           // A connect from the widget's own key: read the light; the outcome shows here.
           this.activated = true;
           this.preferred = choice;
