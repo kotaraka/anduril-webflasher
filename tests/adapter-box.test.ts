@@ -52,6 +52,13 @@ describe('adapter box', () => {
     expect(v([])).toMatch(/<p class="actions">.*data-action="connect-updi".*<span class="adapter-box"[^>]*><\/span><\/p>/s);
   });
 
+  it('shows on the screen after a read too, where the adapter is connected', () => {
+    const a = port(0x1a86, 0x7523);
+    const h = view({ state: { ...initialState(), phase: { name: 'ready' } }, apis: { serial: true, usb: true }, waitingForConnect: false, busy: false,
+      adapters: adapterRows({ ports: [a], usbasps: [] }, a) }).html;
+    expect(h).toContain('<span class="adapter-box">UPDI adapter: CH340, connected</span>');
+  });
+
   it('is not shown in a browser that reaches no adapter', () => {
     expect(view({ state: initialState(), apis: { serial: false, usb: false }, waitingForConnect: false, busy: false, adapters: [] }).html).not.toContain('adapter-box');
   });

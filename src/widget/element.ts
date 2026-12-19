@@ -80,6 +80,9 @@ export class AndurilLightElement extends HTMLElement {
   private opened: SerialPort | UsbDeviceLike | null = null;
   private readonly onPlug = () => { void this.refreshAdapters(); };
   private shownDevice = false;
+  /** The box also looks every 2 s while on the page: a USBasp's plug-in event didn't reach the page (Windows). */
+  private adapterPoll: ReturnType<typeof setInterval> | null = null;
+  private adapterSig = '';
 
   constructor() {
     super();
@@ -270,8 +273,19 @@ export class AndurilLightElement extends HTMLElement {
     const env = this.env();
     if (!env.serial && !env.usb) return;
     const g = await grantedAdapters(env);
-    this.adapters = adapterRows(g, this.session.state.device ? this.opened : null);
-    this.render();
+    const st = this.session.state;
+    const rows = adapterRows(g, st.device ? this.opened : null);
+    // connected, but the open port isn't the object listed: the only adapter of that kind is the one in use
+    if (st.device && !rows.some((r) => r.status === 'connected')) {
+      const kind = st.adapter === 'isp' ? 'usbasp' : 'updi';
+      const same = rows.filter((r) => r.kind === kind);
+      if (same.length === 1) same[0].status = 'connected';
+    }
+    const sig = rows.map((r) => `${r.kind}:${r.chip}:${r.status}`).join('|');
+    const changed = sig !== this.adapterSig || this.adapters === undefined;
+    this.adapters = rows;
+    this.adapterSig = sig;
+    if (changed) this.render();
   }
 
   private async forgetAdapter(i: number): Promise<void> {
@@ -427,6 +441,7 @@ export class AndurilLightElement extends HTMLElement {
     const n = this.nav() as unknown as { serial?: EventTarget; usb?: EventTarget };
     for (const t of [n.serial, n.usb]) for (const ev of ['connect', 'disconnect']) t?.addEventListener?.(ev, this.onPlug);
     void this.refreshAdapters();
+    this.adapterPoll ??= setInterval(() => { if (!this.session.busy) void this.refreshAdapters(); }, 2000);
   }
 
   /**
@@ -438,6 +453,7 @@ export class AndurilLightElement extends HTMLElement {
       if (this.isConnected) return;
       const n = this.nav() as unknown as { serial?: EventTarget; usb?: EventTarget };
       for (const t of [n.serial, n.usb]) for (const ev of ['connect', 'disconnect']) t?.removeEventListener?.(ev, this.onPlug);
+      if (this.adapterPoll) { clearInterval(this.adapterPoll); this.adapterPoll = null; }
       this.settleWaiting(null);
       void this.session.startOver();
     });

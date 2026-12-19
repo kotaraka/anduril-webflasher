@@ -390,6 +390,7 @@ export function view(v: ViewInput): Raw {
     ${display(displayData(s), readingWord(s))}
     ${statusOf(v)}
     <div class="step" aria-live="polite">${step(v)}</div>
+    ${s.phase.name === 'ready' ? html`<p class="actions">${adapterBox(v)}</p>` : ''}
     ${shownNotice}
   </div>`;
 }
