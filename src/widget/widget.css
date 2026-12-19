@@ -105,6 +105,7 @@
   padding: 0.5rem 1rem; font-weight: 600; color: var(--housing-ink);
   border: 1.5px solid var(--housing-ink); border-radius: var(--key-radius); cursor: default;
 }
+.adapter-box.empty { font-weight: 400; color: var(--housing-muted); }
 
 /* Lamps */
 .lamp {

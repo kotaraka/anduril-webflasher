@@ -32,12 +32,12 @@ export interface ViewInput {
 
 /**
  * The adapter box: each adapter this site may use and is plugged in, by chip and status, with a key that forgets it
- * (the next connect asks again); an empty box when there is none.
+ * (the next connect asks again); "Not selected" when there is none (plug in the UPDI adapter, or choose the USBasp).
  */
 function adapterBox(v: ViewInput): Raw {
   if (!v.apis.serial && !v.apis.usb) return html``;
   const rows = v.adapters ?? [];
-  if (!rows.length) return html`<span class="adapter-box" aria-label="no adapter assigned"></span>`;
+  if (!rows.length) return html`<span class="adapter-box empty" title="Plug in your UPDI adapter, or choose the USBasp with the USBasp key">Not selected</span>`;
   return html`${rows.map((r, i) => html`<span class="adapter-box">${adapterText(r)}</span>${
     key('forget', `forget-adapter-${i}`, 'plain', v.busy || r.status === 'connected')}`)}`;
 }

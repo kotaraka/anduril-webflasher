@@ -32,9 +32,9 @@ describe('adapter box', () => {
   const v = (adapters?: ReturnType<typeof adapterRows>, busy = false) =>
     view({ state: initialState(), apis: { serial: true, usb: true }, waitingForConnect: false, busy, adapters }).html;
 
-  it('is an empty box without an adapter', () => {
+  it('says "Not selected" without an adapter', () => {
     const h = v([]);
-    expect(h).toMatch(/<span class="adapter-box" aria-label="no adapter assigned"><\/span>/);
+    expect(h).toMatch(/<span class="adapter-box empty" title="Plug in your UPDI adapter, or choose the USBasp with the USBasp key">Not selected<\/span>/);
     expect(h).not.toMatch(/forget-adapter/);
   });
 
@@ -49,7 +49,7 @@ describe('adapter box', () => {
   });
 
   it('sits in the row of the connect keys', () => {
-    expect(v([])).toMatch(/<p class="actions">.*data-action="connect-updi".*<span class="adapter-box"[^>]*><\/span><\/p>/s);
+    expect(v([])).toMatch(/<p class="actions">.*data-action="connect-updi".*<span class="adapter-box empty"[^>]*>Not selected<\/span><\/p>/s);
   });
 
   it('shows on the screen after a read too, where the adapter is connected', () => {
@@ -63,3 +63,4 @@ describe('adapter box', () => {
     expect(view({ state: initialState(), apis: { serial: false, usb: false }, waitingForConnect: false, busy: false, adapters: [] }).html).not.toContain('adapter-box');
   });
 });
+
