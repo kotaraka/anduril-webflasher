@@ -47,6 +47,7 @@ can copy `anduril-light.js` to its own server and pass the `catalog` attribute (
 | Attribute | Meaning |
 |-----------|---------|
 | `catalog` | Base URL of the firmware catalog (`releases.json`, manifests, hex files, layouts). Default: the site the module was loaded from. Set it to use a mirror or a local copy. |
+| `select-only` | The adapter keys only open the browser's chooser and keep the adapter picked (shown in the adapter box); they don't read the light. For a host that reads and writes with its own keys, through `read()` and the other methods. Without it, a key connects and reads the light. |
 
 **Browsers:** UPDI lights need Web Serial (Chrome, Edge, recent Firefox), ISP lights over a
 USBasp need WebUSB (Chrome, Edge). In a browser with neither, the element says so and every
