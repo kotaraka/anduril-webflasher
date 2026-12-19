@@ -245,3 +245,6 @@ Results of tests on real lights (tasks 1.1–1.3, 6.2, 7.x, 8.x, 9.2 of
                       lost.)"; after the flash case the adapter was gone from the browser until its USB cable was replugged
 - Notes:              a reopen pressed by hand seconds after the close works (2026-12-13). `UpdiProgrammer.connect` now waits
                       `REOPEN_GAP_MS` (1.5 s) after its own close of the same port. Not yet confirmed on the hardware.
+- Follow-up:          the gap alone did not help when the adapter's USB cable was unplugged and replugged between lights
+                      (Windows played the connect sound, the read failed; a second replug after the failure worked). The
+                      port stayed open over the replug. `UpdiProgrammer` now closes it on the port's `disconnect` event.

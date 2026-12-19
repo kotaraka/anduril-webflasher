@@ -32,8 +32,23 @@ export interface UpdiOptions {
 export class UpdiProgrammer implements Programmer {
   readonly protocol = 'updi' as const;
   private app: UpdiApplication | null = null;
+  /**
+   * The adapter unplugged while the port is open: close it at once. A port left open over a replug (Chrome, Windows,
+   * CH340) failed its next open, the read after the replug ("The device has been lost"), and only a second replug
+   * helped (docs/hardware-log.md, 2026-12-18). The next operation then finds no connection and opens the port anew.
+   */
+  private readonly onLost = () => {
+    this.app = null;
+    void this.closePort();
+  };
 
   constructor(private port: SerialPort, private opts: UpdiOptions = {}) {}
+
+  /** Web Serial fires `disconnect` at the port (the Android CH340 port is not an event target). */
+  private get events(): EventTarget | null {
+    const p = this.port as unknown as Partial<EventTarget>;
+    return typeof p.addEventListener === 'function' ? this.port as unknown as EventTarget : null;
+  }
 
   private get a(): UpdiApplication {
     if (!this.app) throw new Error('Not connected');
@@ -61,6 +76,7 @@ export class UpdiProgrammer implements Programmer {
       throw new Error(`Could not open the serial port: ${(e as Error).message}`);
     }
     this.app = app;
+    this.events?.addEventListener('disconnect', this.onLost);
 
     let sib;
     try {
@@ -138,9 +154,10 @@ export class UpdiProgrammer implements Programmer {
   }
 
   private async closePort(): Promise<void> {
+    this.events?.removeEventListener('disconnect', this.onLost);
     try { await this.port.readable?.cancel(); } catch { /* already cancelled */ }
     try { await this.port.writable?.abort(); } catch { /* already aborted */ }
-    try { await this.port.close(); } catch { /* already closed */ }
-    closedAt.set(this.port, Date.now());
+    // only a close that happened counts: closing an already closed port starts no wait
+    try { await this.port.close(); closedAt.set(this.port, Date.now()); } catch { /* already closed */ }
   }
 }
