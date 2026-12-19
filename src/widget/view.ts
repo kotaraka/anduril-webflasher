@@ -10,6 +10,7 @@ import { extractVersion } from '../lib/version';
 import { NO_LAYOUT_WARNING, type ByteConfirmation, type FlashConfirmation, type Identified, type RetryOffer, type SessionState, type VersionCheck } from '../core/session';
 import { sourceLabel } from '../lib/manifest';
 import { writeCheck, writeCheckText } from '../lib/write-check';
+import { adapterText, type AdapterRow } from '../workflow/adapter-box';
 
 export interface ViewInput {
   state: SessionState;
@@ -25,6 +26,20 @@ export interface ViewInput {
   armed?: boolean;
   /** The flasher page, linked for restoring a backup ZIP after a failed flash (add-widget-flash D6). */
   flasherUrl?: string;
+  /** The adapters this site may use, plugged in (the adapter box); undefined = not listed (yet). */
+  adapters?: AdapterRow[];
+}
+
+/**
+ * The adapter box: each adapter this site may use and is plugged in, by chip and status, with a key that forgets it
+ * (the next connect asks again); an empty box when there is none.
+ */
+function adapterBox(v: ViewInput): Raw {
+  if (!v.apis.serial && !v.apis.usb) return html``;
+  const rows = v.adapters ?? [];
+  if (!rows.length) return html`<span class="adapter-box" aria-label="no adapter assigned"></span>`;
+  return html`${rows.map((r, i) => html`<span class="adapter-box">${adapterText(r)}</span>${
+    key('forget', `forget-adapter-${i}`, 'plain', v.busy || r.status === 'connected')}`)}`;
 }
 
 export const UNSUPPORTED_TEXT =
@@ -100,7 +115,8 @@ function connectKeys(v: ViewInput, waiting: boolean): Raw {
     v.apis.serial ? key('UPDI adapter (serial)', 'connect-updi', waiting ? 'primary' : 'plain') : '',
     v.apis.usb ? key('USBasp (ISP)', 'connect-usbasp') : '',
   ];
-  return html`<p class="actions">${keys}${waiting ? key('cancel', 'connect-cancel') : ''}</p>`;
+  // the adapter box on the same row as the connect keys (the status lamps keep the line under the display)
+  return html`<p class="actions">${keys}${waiting ? key('cancel', 'connect-cancel') : ''}${adapterBox(v)}</p>`;
 }
 
 function step(v: ViewInput): Raw {
@@ -374,6 +390,7 @@ export function view(v: ViewInput): Raw {
     ${display(displayData(s), readingWord(s))}
     ${statusOf(v)}
     <div class="step" aria-live="polite">${step(v)}</div>
+    ${s.phase.name === 'ready' ? html`<p class="actions">${adapterBox(v)}</p>` : ''}
     ${shownNotice}
   </div>`;
 }

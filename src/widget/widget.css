@@ -99,6 +99,12 @@
 .root button.danger { border-color: var(--lamp-fault); color: var(--fault-ink); }
 .root button:disabled { opacity: 0.45; cursor: not-allowed; }
 .actions { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 1rem; }
+/* The adapter box: shaped like the keys, but a readout (not pressable) */
+.adapter-box {
+  display: inline-flex; align-items: center; box-sizing: border-box; min-width: 16rem; min-height: 2.5rem;
+  padding: 0.5rem 1rem; font-weight: 600; color: var(--housing-ink);
+  border: 1.5px solid var(--housing-ink); border-radius: var(--key-radius); cursor: default;
+}
 
 /* Lamps */
 .lamp {
