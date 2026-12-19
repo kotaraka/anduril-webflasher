@@ -132,7 +132,8 @@ describe('layout-only releases are never listed (add-defaults-match 3.4)', () =>
     const widget = await catalogSource(base).index();
     for (const index of [page, widget]) {
       expect(index.releases.length).toBeGreaterThan(0);
-      expect(index.releases.map((r) => r.tag)).not.toContain('r2025-07-07');
+      // r2025-07-07 has firmware on this branch (reforge-2025-releases); a loneoceans set stays layout-only
+      expect(index.releases.map((r) => r.tag)).not.toContain('loneoceans-fb58c40');
     }
     expect(urls).not.toContain(`${base}layout-releases.json`);
   });

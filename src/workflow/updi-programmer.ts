@@ -12,6 +12,17 @@ const SYSCFG_ADDRESS = 0x0f00;
 /** UPDI REPEAT can move at most 256 bytes per transfer. */
 const MAX_READ = 256;
 
+/**
+ * Time a serial port is left closed before it is opened again. A CH340 UPDI adapter on Windows (Chrome) closed
+ * and at once reopened lost the device: "No echo received for UPDI command: NetworkError: The device has been
+ * lost.", or the adapter vanished from the browser until its USB cable was replugged. A reopen pressed by hand,
+ * seconds after the close, always worked (docs/hardware-log.md, 2026-12-13 and 2026-12-18).
+ */
+export const REOPEN_GAP_MS = 1500;
+/** When each port was last closed (per port object: Chrome keeps one object per adapter, even across a replug). */
+const closedAt = new WeakMap<object, number>();
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
 export interface UpdiOptions {
   baud?: number;
   /** Serial read timeout in ms. */
@@ -30,6 +41,11 @@ export class UpdiProgrammer implements Programmer {
   }
 
   async connect(): Promise<ConnectResult> {
+    const since = closedAt.get(this.port);
+    if (since !== undefined) {
+      const wait = REOPEN_GAP_MS - (Date.now() - since);
+      if (wait > 0) await sleep(wait);
+    }
     const app = new UpdiApplication(
       this.port,
       this.opts.baud ?? 115200,
@@ -125,5 +141,6 @@ export class UpdiProgrammer implements Programmer {
     try { await this.port.readable?.cancel(); } catch { /* already cancelled */ }
     try { await this.port.writable?.abort(); } catch { /* already aborted */ }
     try { await this.port.close(); } catch { /* already closed */ }
+    closedAt.set(this.port, Date.now());
   }
 }
