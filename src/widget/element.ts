@@ -176,6 +176,14 @@ export class AndurilLightElement extends HTMLElement {
     return this.session.state;
   }
 
+  /**
+   * An adapter is listed in the adapter box (false: "Not selected"), for hosts that keep their own keys off without one.
+   * An `adapter` event with `{ selected }` tells when it changes.
+   */
+  get adapterSelected(): boolean {
+    return !!this.adapters?.length;
+  }
+
   // ---------------------------------------------------------------- internals
 
   private base(): string {
@@ -288,6 +296,7 @@ export class AndurilLightElement extends HTMLElement {
    */
   private async selectAdapter(choice: Choice): Promise<void> {
     const env = this.env();
+    const none = !this.adapterSelected;
     let picked: SerialPort | UsbDeviceLike;
     try {
       if (choice === 'updi') {
@@ -299,8 +308,9 @@ export class AndurilLightElement extends HTMLElement {
       }
     } catch { return; }
     // another adapter than the one a light is connected through: let that connection go, so the next read uses this one
+    // (when it was unplugged there is nothing to let go: what was read stays, and the next read connects anew)
     if (this.session.state.device && picked !== this.opened && !this.session.busy) {
-      try { await this.session.startOver(); } catch { /* reads anyway */ }
+      if (!none) { try { await this.session.startOver(); } catch { /* reads anyway */ } }
       this.opened = null;
     }
     await this.keepOnly(picked);
@@ -338,9 +348,11 @@ export class AndurilLightElement extends HTMLElement {
     }
     const sig = rows.map((r) => `${r.kind}:${r.chip}:${r.status}`).join('|');
     const changed = sig !== this.adapterSig || this.adapters === undefined;
+    const had = this.adapters === undefined ? null : this.adapterSelected;
     this.adapters = rows;
     this.adapterSig = sig;
     if (changed) this.render();
+    if (had !== this.adapterSelected) this.dispatchEvent(new CustomEvent('adapter', { detail: { selected: this.adapterSelected } }));
   }
 
   private async forgetAdapter(i: number): Promise<void> {
@@ -483,7 +495,7 @@ export class AndurilLightElement extends HTMLElement {
   private render(): void {
     const html = view({
       state: this.session.state, apis: this.apis(), waitingForConnect: !!this.waiting, busy: this.session.busy, armed: this.armed,
-      adapters: this.adapters,
+      adapters: this.adapters, selectOnly: this.hasAttribute('select-only'),
       // The page is named by the host name the browser supplies, which the host cannot choose (add-host-layout-write D4).
       host: testHooks?.hostname ? testHooks.hostname() : location.hostname,
       flasherUrl: this.flasherUrl(),

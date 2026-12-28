@@ -28,6 +28,8 @@ export interface ViewInput {
   flasherUrl?: string;
   /** The adapters this site may use, plugged in (the adapter box); undefined = not listed (yet). */
   adapters?: AdapterRow[];
+  /** The host reads and writes with its own keys; the connect keys only choose the adapter. */
+  selectOnly?: boolean;
 }
 
 /**
@@ -381,6 +383,17 @@ function noLightAdvice(s: SessionState): Raw {
   return html`<p>Likely causes:</p><ul>${causes.map((c) => html`<li>${c}</li>`)}</ul>`;
 }
 
+/**
+ * Under a light that was read or written: the adapter box. A `select-only` host may keep its own keys off until an
+ * adapter is chosen, so without one the keys to choose it are here too, also after a lost connection. Not with a failed
+ * flash pending: its retry key asks for the adapter itself.
+ */
+function adapterFooter(v: ViewInput): Raw {
+  const p = v.state.phase.name;
+  if ((p === 'ready' || p === 'failed') && v.selectOnly && !v.adapters?.length && !v.state.retry && !v.busy) return connectKeys(v, false);
+  return p === 'ready' ? html`<p class="actions">${adapterBox(v)}</p>` : html``;
+}
+
 /** The whole view inside the shadow root. */
 export function view(v: ViewInput): Raw {
   const s = v.state;
@@ -390,7 +403,7 @@ export function view(v: ViewInput): Raw {
     ${display(displayData(s), readingWord(s))}
     ${statusOf(v)}
     <div class="step" aria-live="polite">${step(v)}</div>
-    ${s.phase.name === 'ready' ? html`<p class="actions">${adapterBox(v)}</p>` : ''}
+    ${adapterFooter(v)}
     ${shownNotice}
   </div>`;
 }

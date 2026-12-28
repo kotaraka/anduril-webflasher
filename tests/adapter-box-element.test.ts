@@ -93,6 +93,29 @@ describe('adapter box: one adapter at a time', () => {
     el.remove();
   });
 
+  it('tells the host when an adapter is there and when it is gone', async () => {
+    const { ports, port, serial, el } = setup();
+    const w = el as unknown as { adapterSelected: boolean };
+    const seen: boolean[] = [];
+    el.addEventListener('adapter', (e) => seen.push((e as CustomEvent<{ selected: boolean }>).detail.selected));
+    expect(w.adapterSelected).toBe(false);
+    document.body.append(el);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(seen).toEqual([false]);
+    ports.push(port('CH340', 0x1a86, 0x7523));
+    serial.dispatchEvent(new Event('connect'));
+    for (let i = 0; i < 4; i++) await new Promise((r) => setTimeout(r, 0));
+    expect(w.adapterSelected).toBe(true);
+    serial.dispatchEvent(new Event('connect'));          // no change, no event
+    for (let i = 0; i < 4; i++) await new Promise((r) => setTimeout(r, 0));
+    ports.length = 0;
+    serial.dispatchEvent(new Event('disconnect'));
+    for (let i = 0; i < 4; i++) await new Promise((r) => setTimeout(r, 0));
+    expect(seen).toEqual([false, true, false]);
+    expect(w.adapterSelected).toBe(false);
+    el.remove();
+  });
+
   it('says "Not selected" when there is no adapter', async () => {
     const { el } = setup();
     document.body.append(el);
