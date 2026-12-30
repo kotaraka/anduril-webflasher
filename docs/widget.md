@@ -48,6 +48,8 @@ can copy `anduril-light.js` to its own server and pass the `catalog` attribute (
 |-----------|---------|
 | `catalog` | Base URL of the firmware catalog (`releases.json`, manifests, hex files, layouts). Default: the site the module was loaded from. Set it to use a mirror or a local copy. |
 | `select-only` | The adapter keys only open the browser's chooser and keep the adapter picked (shown in the adapter box); they don't read the light. For a host that reads and writes with its own keys, through `read()` and the other methods. Without it, a key connects and reads the light. The element's `adapterSelected` says whether an adapter is chosen, and its `adapter` event (`detail.selected`) when that changes. |
+| `host-retry` | The page shows its own Retry button for a failed flash and calls `retry()`; the element leaves its retry key out. Set it only while that button is there. The press that confirms the retry stays in the element. |
+| `flasher` | Address of the flasher page that the element links to for restoring a backup ZIP. Default: the `catalog` address, for a site that has both. |
 
 **Browsers:** UPDI lights need Web Serial (Chrome, Edge, recent Firefox), ISP lights over a
 USBasp need WebUSB (Chrome, Edge). In a browser with neither, the element says so and every

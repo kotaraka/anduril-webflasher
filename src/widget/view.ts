@@ -30,6 +30,8 @@ export interface ViewInput {
   adapters?: AdapterRow[];
   /** The host reads and writes with its own keys; the connect keys only choose the adapter. */
   selectOnly?: boolean;
+  /** The host shows its own Retry for a failed flash: no retry key here. */
+  hostRetry?: boolean;
 }
 
 /**
@@ -131,7 +133,7 @@ function step(v: ViewInput): Raw {
   // A pending retry keeps its key until it succeeds or is given up: also after a reconnect that
   // found no light, or a cancelled retry (add-widget-flash D6: the retry may run any number of times).
   if (s.retry && (p.name === 'idle' || p.name === 'ready' || p.name === 'failed')) {
-    return failedFlash(s.retry, p.name === 'failed' ? p.code : null, p.name === 'ready', v.busy, v.flasherUrl);
+    return failedFlash(s.retry, p.name === 'failed' ? p.code : null, p.name === 'ready', v.busy, v.flasherUrl, v.hostRetry);
   }
   switch (p.name) {
     case 'connecting':
@@ -219,7 +221,7 @@ function restoreHint(url: string | undefined): Raw {
 }
 
 /** A failed flash (add-widget-flash D6): the retry key and the restore hint. */
-function failedFlash(r: RetryOffer, code: string | null, connected: boolean, busy: boolean, url: string | undefined): Raw {
+function failedFlash(r: RetryOffer, code: string | null, connected: boolean, busy: boolean, url: string | undefined, hostRetry?: boolean): Raw {
   const settings = r.stage === 'settings';
   const what = settings ? 'settings not written' : code === 'verify' ? 'firmware not verified' : 'firmware not written';
   const lead = settings
@@ -228,8 +230,8 @@ function failedFlash(r: RetryOffer, code: string | null, connected: boolean, bus
   // `code` is null after a retry that did not start (no light found, or cancelled).
   const label = code === 'verify' || (code === null && connected) ? 'retry' : 'reconnect and retry';
   return html`<div class="result bad"><h3>${lampWord('fault', what)}</h3>
-    <p>${lead} Reconnect the same light and press "${label}". The flasher checks that it is the same light before it writes.</p>
-    <p class="actions">${key(label, 'retry-flash', 'primary', busy)}</p>
+    <p>${lead} Reconnect the same light and press ${hostRetry ? html`the page's "Retry" button` : html`"${label}"`}. The flasher checks that it is the same light before it writes.</p>
+    ${hostRetry ? '' : html`<p class="actions">${key(label, 'retry-flash', 'primary', busy)}</p>`}
     ${settings ? '' : html`<p class="hint">If the light stays dark, restore the backup ZIP on ${flasherLink(url)}.</p>`}</div>`;
 }
 

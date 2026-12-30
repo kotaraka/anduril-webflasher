@@ -124,3 +124,13 @@ describe('adapter box: one adapter at a time', () => {
     el.remove();
   });
 });
+
+describe('the flasher page link', () => {
+  it('goes to the `flasher` address, else to the catalog', () => {
+    const el = document.createElement('anduril-light') as unknown as HTMLElement & { flasherUrl: () => string };
+    el.setAttribute('catalog', 'https://host.example/catalog/');
+    expect(el.flasherUrl()).toBe('https://host.example/catalog/');
+    el.setAttribute('flasher', 'https://zeroflow.github.io/anduril-webflasher/');
+    expect(el.flasherUrl()).toBe('https://zeroflow.github.io/anduril-webflasher/');
+  });
+});

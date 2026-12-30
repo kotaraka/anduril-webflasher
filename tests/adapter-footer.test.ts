@@ -27,3 +27,20 @@ describe('the adapter keys without an adapter', () => {
     expect(show({ ...ready, retry: { stage: 'flash' } } as unknown as Partial<SessionState>).keys).toBe(false);
   });
 });
+
+describe('a failed flash with a host that has its own Retry', () => {
+  const failed = { ...lost, retry: { stage: 'flash' } } as unknown as Partial<SessionState>;
+  const html = (state: Partial<SessionState>, v: Partial<ViewInput> = {}) =>
+    view({ state: { ...idle, ...state } as SessionState, apis: { serial: true, usb: true }, waitingForConnect: false, busy: false, selectOnly: true, adapters: [ch340], flasherUrl: 'https://flasher.example/', ...v }).html;
+  it('leaves the retry key out, and keeps it for others', () => {
+    expect(html(failed)).toContain('data-action="retry-flash"');
+    expect(html(failed)).toContain('press "reconnect and retry"');
+    expect(html(failed, { hostRetry: true })).not.toContain('retry-flash');
+    expect(html(failed, { hostRetry: true })).toContain('press the page\'s "Retry" button');
+    expect(html(failed, { hostRetry: true })).toContain('href="https://flasher.example/"');
+  });
+  it('still asks for the press that confirms it', () => {
+    const asking = { phase: { name: 'confirming', changes: [], retry: { stage: 'flash' } }, retry: { stage: 'flash' } } as unknown as Partial<SessionState>;
+    expect(html(asking, { hostRetry: true, armed: true })).toContain('data-action="confirm-write"');
+  });
+});

@@ -57,7 +57,7 @@ interface NavigatorLike {
 }
 
 export class AndurilLightElement extends HTMLElement {
-  static observedAttributes = ['catalog'];
+  static observedAttributes = ['catalog', 'flasher', 'host-retry'];
 
   private readonly shadow: ShadowRoot;
   private readonly session: Session;
@@ -122,6 +122,7 @@ export class AndurilLightElement extends HTMLElement {
 
   attributeChangedCallback(name: string): void {
     if (name === 'catalog') this.catalogSrc = null;
+    else if (this.isConnected) this.render();
   }
 
   // ---------------------------------------------------------------- host API
@@ -190,8 +191,10 @@ export class AndurilLightElement extends HTMLElement {
     return this.getAttribute('catalog')?.trim() || defaultCatalogBase(import.meta.url);
   }
 
-  /** The flasher page: the catalog's site root. */
+  /** The flasher page: the `flasher` attribute, or the catalog's site root. */
   private flasherUrl(): string {
+    const own = this.getAttribute('flasher')?.trim();
+    if (own) return own;
     try {
       return new URL(this.base(), globalThis.location?.href).href;
     } catch {
@@ -495,7 +498,7 @@ export class AndurilLightElement extends HTMLElement {
   private render(): void {
     const html = view({
       state: this.session.state, apis: this.apis(), waitingForConnect: !!this.waiting, busy: this.session.busy, armed: this.armed,
-      adapters: this.adapters, selectOnly: this.hasAttribute('select-only'),
+      adapters: this.adapters, selectOnly: this.hasAttribute('select-only'), hostRetry: this.hasAttribute('host-retry'),
       // The page is named by the host name the browser supplies, which the host cannot choose (add-host-layout-write D4).
       host: testHooks?.hostname ? testHooks.hostname() : location.hostname,
       flasherUrl: this.flasherUrl(),
