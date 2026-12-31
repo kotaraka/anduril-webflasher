@@ -386,6 +386,11 @@ function versionFacts(v: VersionResult): { model: string | null; build: string |
     : { model: null, build: null, raw: null };
 }
 
+/** The same facts from a backup, whose version string was found when the light was read. */
+function backupFacts(b: Backup): { model: string | null; build: string | null } {
+  return { model: b.modelNumber, build: (b.versionString && parseVersionString(b.versionString)?.buildDate) || null };
+}
+
 export class Session {
   private s: SessionState = initial();
   private prog: Programmer | null = null;
@@ -444,7 +449,7 @@ export class Session {
       await this.ensureBackup(opts.require);
       const s = this.s;
       const m = s.match!;
-      const v = versionFacts(extractVersion(s.backup!.sections.flash.data));
+      const v = backupFacts(s.backup!);
       this.set({ phase: { name: 'ready' } });
       return {
         model: m.kind === 'matched' ? m.entry.modelNumber : v.model,
@@ -957,7 +962,7 @@ export class Session {
     }
     if (this.prog && this.s.device && (await this.sameLight())) {
       if (!this.s.backup || this.backupStale) return this.readBackup(require);
-      const v = versionFacts(extractVersion(this.s.backup.sections.flash.data));
+      const v = backupFacts(this.s.backup);
       checkRequirements(require, { model: v.model, mcu: this.s.device.mcu, build: v.build, serial: this.s.device.serial });
       return;
     }
@@ -1044,7 +1049,7 @@ export class Session {
         }
         sections[section] = { address: r.address, data, sha256: await sha256Hex(data) };
         if (section === 'flash') {
-          version = extractVersion(data);
+          version = await this.versionOf(data);
           const v = versionFacts(version);
           checkRequirements(require, { model: v.model, mcu: device.mcu, build: v.build, serial: device.serial });
         }
@@ -1070,6 +1075,22 @@ export class Session {
     this.backupStale = false;
     this.set({ backup, match, eeprom: sections.eeprom.data.slice(), zipSaved: false, keep: null, catalogError: catalogFault, flashed: null, restoreHint: false });
     await this.handOver();
+  }
+
+  /**
+   * The version string in a light's flash. Firmware from before 2023-05-30 has it without a dot
+   * (`202112130113`), which counts only with a model the catalog knows: the catalog is asked only for a
+   * flash that has no dotted string and does have such digits. Without the catalog it stays unreported.
+   */
+  private async versionOf(flash: Uint8Array): Promise<VersionResult> {
+    const v = extractVersion(flash);
+    if (v.status !== 'none' || extractVersion(flash, () => true).status === 'none') return v;
+    try {
+      const models = await this.catalogModels();
+      return extractVersion(flash, (m) => models.has(m));
+    } catch {
+      return v;
+    }
   }
 
   /** The build on the light; when the catalog cannot be read, unknown with the reason (D11). */

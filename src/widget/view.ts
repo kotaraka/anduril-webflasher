@@ -6,7 +6,7 @@
 import { display, key, lampWord, notice, statusLine, type DisplayData, type StatusLineInput } from '../ui/panel';
 import { html, type Raw } from '../ui/dom';
 import { ISP_NO_DEVICE_CAUSES, NO_DEVICE_CAUSES } from '../ui/advice';
-import { extractVersion } from '../lib/version';
+import { extractVersion, parseVersionString } from '../lib/version';
 import { NO_LAYOUT_WARNING, type ByteConfirmation, type FlashConfirmation, type Identified, type RetryOffer, type SessionState, type VersionCheck } from '../core/session';
 import { sourceLabel } from '../lib/manifest';
 import { writeCheck, writeCheckText } from '../lib/write-check';
@@ -64,6 +64,11 @@ export function displayData(s: SessionState): DisplayData | null {
       out.modelNumber = v.version.modelNumber;
       out.buildDate = v.version.buildDate;
       out.devSuffix = v.version.devSuffix;
+    } else if (s.backup.versionString) {
+      // the form from before 2023-05-30, which the session recognized with the catalog's models
+      const old = parseVersionString(s.backup.versionString);
+      out.modelNumber = old?.modelNumber;
+      out.buildDate = old?.buildDate;
     }
     if (s.match?.kind === 'matched') {
       out.modelNumber = s.match.entry.modelNumber;

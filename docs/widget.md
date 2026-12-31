@@ -90,7 +90,7 @@ fuses, user row or lock byte), matches the flash against the catalog, and resolv
 | Field | Type | Meaning |
 |-------|------|---------|
 | `model` | `string \| null` | Model number, e.g. `"0461"`; from the version string when the build is not in the catalog; null without one. |
-| `build` | `string \| null` | The build from the version string, the text after the model number's dot: a build date `YYYY-MM-DD`, or `0.<commit>` for firmware built from a checkout without release tags (loneoceans' builds for the Lume X1 report `0461.0.7b19a51`, so `build` is `"0.7b19a51"`). Such a build has no date. Null without a version string. |
+| `build` | `string \| null` | The build from the version string, the text after the model number's dot: a build date `YYYY-MM-DD`, or `0.<commit>` for firmware built from a checkout without release tags (loneoceans' builds for the Lume X1 report `0461.0.7b19a51`, so `build` is `"0.7b19a51"`). Such a build has no date. Firmware from before 2023-05-30 stores the date and the model without a dot (`202112130113`): `build` is `"2021-12-13"` and `model` `"0113"`, when the catalog has that model. Null without a version string. |
 | `mcu` | `string` | `attiny1616`, `avr32dd20`, `attiny1634` or `attiny85`. |
 | `name` | `string \| null` | Catalog name of the build, e.g. `hank-lume-x1`; for a build matched with a fork's layout the fork's own name (loneoceans' Lume X1 build `0461.0.7b19a51` is `fireflies-lume-x1-40w`, not upstream's `fireflies-lume-x1-attiny1616`); null for an unknown build. |
 | `serial` | `string \| null` | Factory serial number as uppercase hex; null on ISP MCUs, which have none. |
