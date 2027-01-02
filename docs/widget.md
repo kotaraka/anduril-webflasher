@@ -751,6 +751,13 @@ style attributes, so `style-src` needs no entry in current browsers. Browsers wi
 constructable stylesheets fall back to a `<style>` element in the shadow root, which needs
 `style-src 'unsafe-inline'`. The ZIP download of **save ZIP** uses a `blob:` URL.
 
+## Loading the catalog early
+
+After a read the component needs the catalog's lists to name the build. `el.preload()` loads them in the background, all
+at the same time, so that the result doesn't wait for them: call it when your page shows the component. It returns at
+once, changes nothing on the display and never fails; what could not be loaded is loaded when it is needed. Each call
+looks for new releases; without it, the lists are loaded with the first read.
+
 ## The v1 promise
 
 Within `widget/v1/` the component changes only additively: new optional parameters, new result

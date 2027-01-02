@@ -163,6 +163,14 @@ export class AndurilLightElement extends HTMLElement {
     return this.start(undefined, () => this.session.retry());
   }
 
+  /**
+   * Load the catalog's lists in the background (Reforge, 2.15): for a host to call when it shows the widget, so that the
+   * result of a read doesn't wait for them. Returns at once, changes nothing on the display and never fails.
+   */
+  preload(): void {
+    void this.catalog().preload?.().catch(() => undefined);
+  }
+
   /** Called with each new backup and awaited before the confirmation; its result is the keep lamp's word (D10). */
   get keepBackup(): Session['keepBackup'] {
     return this.session.keepBackup;

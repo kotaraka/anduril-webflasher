@@ -29,6 +29,11 @@ export interface CatalogSource {
   /** The hex as a flash image from address 0 (gaps 0xFF), checksum-checked. */
   hexImage(entry: ManifestEntry, manifest: ReleaseManifest): Promise<Uint8Array>;
   layout(manifest: Pick<ReleaseManifest, 'tag'>, path: string): Promise<EepromLayout>;
+  /**
+   * Load the lists (both indexes and every manifest) in the background, all at the same time, so that matching a light
+   * waits for none of them. The indexes are read anew on every call. Never rejects: what fails is read again when needed.
+   */
+  preload?(): Promise<void>;
   /** `fingerprints.json` (add-defaults-match D8); null when the catalog has none. Read only for unknown builds. */
   fingerprints?(): Promise<FingerprintIndex | null>;
 }
@@ -122,20 +127,20 @@ export async function matchBuild(facts: FlashFacts, src: CatalogSource): Promise
 async function matchByDefaults(facts: FlashFacts, src: CatalogSource, full: ReleaseManifest[]): Promise<BuildMatch | null> {
   const version = facts.versionString ? parseVersionString(facts.versionString) : null;
   if (!version || !facts.mcu) return null;
-  const all: AnyReleaseManifest[] = [...full];
-  for (const r of (await src.layoutIndex()).releases) all.push((await src.manifest(r.manifest)) as unknown as AnyReleaseManifest);
+  const layoutOnly = await Promise.all((await src.layoutIndex()).releases.map((r) => src.manifest(r.manifest)));
+  const all: AnyReleaseManifest[] = [...full, ...(layoutOnly as unknown as AnyReleaseManifest[])];
 
+  // the light's model in every release: their layouts are loaded at the same time, and looked at in this order
+  const candidates = await Promise.all(all.flatMap((manifest) => (manifest.entries as (ManifestEntry | LayoutOnlyEntry)[])
+    .filter((entry) => entry.modelNumber === version.modelNumber && entry.mcu === facts.mcu && entry.layout)
+    .map(async (entry): Promise<Candidate> => ({ entry, manifest, layout: await src.layout(manifest, entry.layout!) }))));
   const found = new Map<string, boolean>();
   const counting: Candidate[] = [];
-  for (const manifest of all) {
-    for (const entry of manifest.entries as (ManifestEntry | LayoutOnlyEntry)[]) {
-      if (entry.modelNumber !== version.modelNumber || entry.mcu !== facts.mcu || !entry.layout) continue;
-      const layout = await src.layout(manifest, entry.layout);
-      if (layout.combined) continue;
-      let once = found.get(layout.defaults);
-      if (once === undefined) found.set(layout.defaults, (once = searchDefaults(facts.flash, layout.defaults).kind === 'once'));
-      if (once) counting.push({ entry, manifest, layout });
-    }
+  for (const c of candidates) {
+    if (c.layout.combined) continue;
+    let once = found.get(c.layout.defaults);
+    if (once === undefined) found.set(c.layout.defaults, (once = searchDefaults(facts.flash, c.layout.defaults).kind === 'once'));
+    if (once) counting.push(c);
   }
   if (!counting.length) return null;
   if (!counting.every((c) => sameStruct(c.layout, counting[0].layout))) return { kind: 'unknown', reason: 'ambiguous' };

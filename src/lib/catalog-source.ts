@@ -69,19 +69,54 @@ export async function loadHexImage(entry: ManifestEntry, m: ReleaseManifest, bas
 export const loadLayout = (m: Pick<ReleaseManifest, 'tag'>, path: string, base = PAGE_BASE) =>
   getJson<EepromLayout>(catalogUrl(base, `${releaseDir(m)}/${encodePath(path)}`));
 
-/** The catalog below `base` as the build matcher reads it, with manifests cached per path. */
-export function catalogSource(base: string): CatalogSource {
-  const manifests = new Map<string, Promise<ReleaseManifest>>();
+/** How long an index is used before it is read again: a new release shows up on a page that stays open. */
+export const INDEX_MAX_AGE_MS = 10 * 60_000;
+
+/**
+ * Answers kept in memory by key. A failed one is not kept: whoever waited for it asks once more, and so does the next call.
+ */
+function keeper<T>(maxAge = Infinity) {
+  const kept = new Map<string, { answer: Promise<T>; at: number }>();
+  const ask = (key: string, load: () => Promise<T>): Promise<T> => {
+    const c = { answer: load(), at: Date.now() };
+    kept.set(key, c);
+    c.answer.catch(() => { if (kept.get(key) === c) kept.delete(key); });
+    return c.answer;
+  };
   return {
-    index: () => loadIndex(base),
-    layoutIndex: () => loadLayoutIndex(base),
-    manifest: (path) => {
-      let m = manifests.get(path);
-      if (!m) manifests.set(path, (m = loadManifest(path, base)));
-      return m;
+    ask,
+    get: (key: string, load: () => Promise<T>): Promise<T> => {
+      const c = kept.get(key);
+      if (!c || Date.now() - c.at > maxAge) return ask(key, load);
+      return c.answer.catch(() => kept.get(key)?.answer ?? ask(key, load));
     },
-    hexImage: (entry, manifest) => loadHexImage(entry, manifest, base),
-    layout: (manifest, path) => loadLayout(manifest, path, base),
+  };
+}
+
+/**
+ * The catalog below `base` as the build matcher reads it. Manifests and layouts are kept per path, the indexes for
+ * `INDEX_MAX_AGE_MS`; `preload()` gets the indexes anew, and the manifests not here yet.
+ */
+export function catalogSource(base: string): CatalogSource {
+  const indexes = keeper<ReleaseIndex>(INDEX_MAX_AGE_MS);
+  const manifests = keeper<ReleaseManifest>();
+  const layouts = keeper<EepromLayout>();
+  const full = () => loadIndex(base);
+  const layoutOnly = () => loadLayoutIndex(base);
+  const manifest = (path: string) => manifests.get(path, () => loadManifest(path, base));
+  const all = async (index: Promise<ReleaseIndex>) => {
+    try {
+      await Promise.all((await index).releases.map((r) => manifest(r.manifest).catch(() => undefined)));
+    } catch { /* read again when needed */ }
+  };
+  return {
+    index: () => indexes.get('full', full),
+    layoutIndex: () => indexes.get('layouts', layoutOnly),
+    manifest,
+    hexImage: (entry, m) => loadHexImage(entry, m, base),
+    // a copy for everyone: hosts get the layout with what was read
+    layout: async (m, path) => JSON.parse(JSON.stringify(await layouts.get(`${m.tag}/${path}`, () => loadLayout(m, path, base)))) as EepromLayout,
     fingerprints: () => loadFingerprints(base),
+    preload: async () => { await Promise.all([all(indexes.ask('full', full)), all(indexes.ask('layouts', layoutOnly))]); },
   };
 }
